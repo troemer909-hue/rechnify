@@ -18,10 +18,10 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-"),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-4-5"),
 
-  // Stripe
-  STRIPE_SECRET_KEY: z.string().startsWith("sk_"),
-  STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_"),
-  STRIPE_MONTHLY_PRICE_ID: z.string().startsWith("price_"),
+  // Bizzify billing (validated when a billing action is requested)
+  BIZZIFY_BASE_URL: z.string().url().optional(),
+  BIZZIFY_APP_KEY: z.string().optional(),
+  BIZZIFY_INBOUND_SECRET: z.string().optional(),
 
   // Resend
   RESEND_API_KEY: z.string().startsWith("re_"),

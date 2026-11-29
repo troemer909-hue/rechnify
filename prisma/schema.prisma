@@ -28,7 +28,9 @@ model Tenant {
   taxId            String?
   vatId            String?
   retentionDays    Int                @default(30)
-  stripeCustomerId String?
+  bizzifyAccountUuid String?          @unique
+  credits           InvoiceCredit[]
+  payments          Payment[]
   createdAt        DateTime           @default(now())
   memberships      TenantMembership[]
   invoices         Invoice[]
@@ -88,37 +90,53 @@ model Invoice {
   createdAt          DateTime      @default(now())
   confirmedAt        DateTime?
   confirmedBy        String?
+  downloadedAt       DateTime?
   deletedAt          DateTime?
   paidAt             DateTime?
   payments           Payment[]
 
   @@index([tenantId])
   @@index([tenantId, status, createdAt])
+  @@index([deletedAt, createdAt])
 }
 
 model Payment {
   id              String    @id @default(cuid())
   invoice         Invoice?  @relation(fields: [invoiceId], references: [id])
   invoiceId       String?
-  tenantId        String
-  stripeSessionId String    @unique
-  amount          Int
-  currency        String    @default("eur")
-  paidAt          DateTime?
-  createdAt       DateTime  @default(now())
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+  bizzifySessionId String   @unique
+  product          String
+  paidAt           DateTime @default(now())
+  createdAt        DateTime @default(now())
 
   @@index([invoiceId])
   @@index([tenantId])
 }
 
+model InvoiceCredit {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  quantity    Int
+  remaining   Int
+  source      String
+  purchasedAt DateTime @default(now())
+
+  @@index([tenantId, remaining, purchasedAt])
+}
+
 model Subscription {
-  id                   String   @id @default(cuid())
-  tenantId             String   @unique
-  tenant               Tenant   @relation(fields: [tenantId], references: [id])
-  stripeSubscriptionId String   @unique
-  status               String
-  currentPeriodEnd     DateTime
-  createdAt            DateTime @default(now())
+  id                 String   @id @default(cuid())
+  tenantId           String   @unique
+  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+  bizzifyAccountUuid String
+  planKey            String
+  status             String
+  currentPeriodEnd   DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model Session {
