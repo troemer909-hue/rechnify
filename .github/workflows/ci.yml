@@ -7,48 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  typecheck:
-    name: TypeScript
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm prisma generate
-
-      - run: pnpm tsc --noEmit
-
-  test:
-    name: Unit Tests (Vitest)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm test
-
-  build:
-    name: Next.js Build
+  ci:
+    name: TypeScript · Tests · Build
     runs-on: ubuntu-latest
     env:
       SKIP_ENV_VALIDATION: "1"
@@ -67,5 +27,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm prisma generate
+
+      - name: Next.js-Build-Cache laden
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.css') }}
+          restore-keys: nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - run: pnpm tsc --noEmit
+
+      - run: pnpm test
 
       - run: pnpm build
