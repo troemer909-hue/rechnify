@@ -120,6 +120,7 @@ export function InvoiceReviewForm({
   ocrConfidence,
   tenantLegalName,
   originalInvoiceRef,
+  tenantRole,
 }: {
   invoiceId: string;
   initialData: InvoiceData;
@@ -127,6 +128,7 @@ export function InvoiceReviewForm({
   ocrConfidence: number | null;
   tenantLegalName: string;
   originalInvoiceRef: { number: string; date: string } | null;
+  tenantRole: "OWNER" | "ADMIN" | "EDITOR" | "REVIEWER";
 }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
@@ -137,6 +139,10 @@ export function InvoiceReviewForm({
   const [issuerConfirmed, setIssuerConfirmed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  const [billingUsage, setBillingUsage] = useState<{ count: number; limit: number | null; hasSubscription: boolean; creditsRemaining: number; hasPaidThisInvoice: boolean } | null>(null);
+  const [billingError, setBillingError] = useState("");
+  const [billingAction, setBillingAction] = useState("");
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
   const form = useForm<InvoiceFormValues>({
     resolver: zodResolver(invoiceFormSchema),
     defaultValues: initialData,
@@ -168,6 +174,19 @@ export function InvoiceReviewForm({
   }, [invoiceId, reset, trigger]);
 
   useEffect(() => {
+    setPaymentSuccess(new URLSearchParams(window.location.search).get("payment") === "success");
+    let active = true;
+    fetch(`/api/billing/usage?invoiceId=${encodeURIComponent(invoiceId)}`)
+      .then(async (response) => {
+        const result = await response.json() as { error?: string; count?: number; limit?: number | null; hasSubscription?: boolean; creditsRemaining?: number; hasPaidThisInvoice?: boolean };
+        if (!response.ok || typeof result.count !== "number") throw new Error(result.error ?? "Kontingent konnte nicht abgerufen werden.");
+        if (active) setBillingUsage(result as { count: number; limit: number | null; hasSubscription: boolean; creditsRemaining: number; hasPaidThisInvoice: boolean });
+      })
+      .catch((error: unknown) => { if (active) setBillingError(error instanceof Error ? error.message : "Kontingent konnte nicht abgerufen werden."); });
+    return () => { active = false; };
+  }, [invoiceId]);
+
+  useEffect(() => {
     if (!hydrated || !values) return;
     localStorage.setItem(`invoice-review:${invoiceId}`, JSON.stringify(values));
   }, [hydrated, invoiceId, values]);
@@ -180,7 +199,22 @@ export function InvoiceReviewForm({
   const unconfirmedFlags = activeFlags.filter((flag) => !flagConfirmations[flag]);
   const mismatchBlocked = senderMatch?.overall === "mismatch" && !mismatchDismissed;
   const sumCheck = useMemo(() => checkSums(values), [values]);
-  const canSubmit = hydrated && isValid && missingRequired.length === 0 && !mismatchBlocked && unconfirmedFlags.length === 0 && sumCheck.valid;
+  const monthlyLimitBlocked = billingUsage ? (billingUsage.hasSubscription ? billingUsage.count >= 100 : billingUsage.count >= 3 && billingUsage.creditsRemaining === 0 && !billingUsage.hasPaidThisInvoice) : true;
+  const canSubmit = hydrated && !!billingUsage && !billingError && !monthlyLimitBlocked && isValid && missingRequired.length === 0 && !mismatchBlocked && unconfirmedFlags.length === 0 && sumCheck.valid;
+
+  async function startBillingAction(path: string, body?: Record<string, string>) {
+    setBillingAction(path);
+    setBillingError("");
+    try {
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      const result = await response.json() as { url?: string; error?: string };
+      if (!response.ok || !result.url) throw new Error(result.error ?? "Der Vorgang konnte nicht gestartet werden.");
+      window.location.assign(result.url);
+    } catch (error) {
+      setBillingError(error instanceof Error ? error.message : "Der Vorgang konnte nicht gestartet werden.");
+      setBillingAction("");
+    }
+  }
 
   async function confirmInvoice() {
     if (!issuerConfirmed || confirming || !canSubmit) return;
@@ -216,6 +250,19 @@ export function InvoiceReviewForm({
 
   return (
     <form onSubmit={handleSubmit(openConfirmation)} className="space-y-6 pb-10">
+      {billingUsage && !billingUsage.hasSubscription && billingUsage.count >= 3 && billingUsage.creditsRemaining === 0 && !billingUsage.hasPaidThisInvoice && (
+        <section role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Ihr kostenloses Kontingent für diesen Monat ist aufgebraucht ({billingUsage.count}/3). Wählen Sie eine Zahlungsoption, um fortzufahren.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([ ["EINZELKAUF", "Einzelrechnung (1,49 €)"], ["PACK_20", "20er-Pack (19,90 €)"], ["PACK_50", "50er-Pack (39,90 €)"] ] as const).map(([product, label]) => <button key={product} type="button" disabled={!!billingAction} onClick={() => void startBillingAction("/api/billing/checkout-session", { invoiceId, product })} className="rounded-md border border-amber-500 bg-white px-3 py-2 font-medium disabled:opacity-50">{billingAction === "/api/billing/checkout-session" ? "Wird geöffnet…" : label}</button>)}
+            <button type="button" disabled={!!billingAction || (tenantRole !== "OWNER" && tenantRole !== "ADMIN")} title={tenantRole === "OWNER" || tenantRole === "ADMIN" ? undefined : "Nur Mandanten-Admins können ein Monatsabo abschließen."} onClick={() => void startBillingAction("/api/billing/subscribe")} className="rounded-md bg-amber-900 px-3 py-2 font-medium text-white disabled:opacity-50">Monatspauschale (14,90 €/Monat){tenantRole !== "OWNER" && tenantRole !== "ADMIN" ? " · Admin" : ""}</button>
+          </div>
+        </section>
+      )}
+      {billingUsage?.hasSubscription && billingUsage.count >= 100 && <section role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Monatskontingent ausgeschöpft (100/100). Weitere Rechnungen sind ab dem 1. des nächsten Monats verfügbar.{(tenantRole === "OWNER" || tenantRole === "ADMIN") && <button type="button" disabled={!!billingAction} onClick={() => void startBillingAction("/api/billing/portal")} className="ml-2 underline">Abo verwalten</button>}</section>}
+      {billingError && <p role="alert" className="text-sm text-red-700">{billingError}</p>}
+      {!billingUsage && !billingError && <p className="text-sm text-muted-foreground">Kontingent wird geprüft…</p>}
+      {paymentSuccess && billingUsage && (billingUsage.creditsRemaining > 0 || billingUsage.hasPaidThisInvoice) && <p className="text-sm font-medium text-green-700">Zahlung eingegangen. Sie können die Rechnung jetzt bestätigen.</p>}
       {originalInvoiceRef && (
         <div className="rounded-lg border border-blue-300 bg-blue-50 p-4 text-sm text-blue-950">
           Diese Rechnung wird als Berichtigung zu {originalInvoiceRef.number} vom {originalInvoiceRef.date} erstellt. Die neue E-Rechnung verweist technisch auf das Originaldokument. Ob eine Berichtigung steuerrechtlich erforderlich oder zulässig ist, liegt in Ihrer Verantwortung.

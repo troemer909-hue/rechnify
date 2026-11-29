@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { invoiceFormSchema } from "@/lib/invoice-form-schema";
 import { checkSums } from "@/lib/invoice-validation";
 import { getQueue } from "@/lib/queue";
+import { consumeInvoiceAllowance, getMonthlyUsage, LimitReachedError } from "@/lib/billing";
 import { requireRole, UnauthorizedError } from "@/lib/rbac";
 
 const confirmationSchema = z.object({
@@ -69,7 +70,7 @@ export async function POST(
   }
 
   const invoice = await db.invoice.findFirst({
-    where: { id: invoiceId, tenantId: context.tenantId, status: "REVIEW", deletedAt: null },
+    where: { id: invoiceId, tenantId: context.tenantId, status: { in: ["REVIEW", "FAILED"] }, deletedAt: null },
     select: { extractedData: true },
   });
   if (!invoice) {
@@ -80,17 +81,30 @@ export async function POST(
     return NextResponse.json({ error: "Bitte bestätigen Sie, dass Sie den Absenderhinweis gelesen haben." }, { status: 400 });
   }
 
-  const updated = await db.invoice.updateMany({
-    where: { id: invoiceId, tenantId: context.tenantId, status: "REVIEW", deletedAt: null },
-    data: {
-      confirmedData: fields,
-      confirmedAt: new Date(),
-      confirmedBy: context.session.userId,
-      status: "GENERATING",
-      extractedData: { ...extractedData, fields },
-    },
-  });
-  if (updated.count !== 1) {
+  let updatedCount = 0;
+  try {
+    const usage = await getMonthlyUsage(context.tenantId, invoiceId);
+    await db.$transaction(async (tx) => {
+      await consumeInvoiceAllowance(tx, context.tenantId, invoiceId, usage.hasSubscription);
+      const updated = await tx.invoice.updateMany({
+        where: { id: invoiceId, tenantId: context.tenantId, status: { in: ["REVIEW", "FAILED"] }, deletedAt: null },
+        data: {
+          confirmedData: fields,
+          confirmedAt: new Date(),
+          confirmedBy: context.session.userId,
+          status: "GENERATING",
+          extractedData: { ...extractedData, fields },
+        },
+      });
+      if (updated.count !== 1) throw new Error("Invoice changed while confirming.");
+      updatedCount = updated.count;
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (error instanceof LimitReachedError) return NextResponse.json({ error: error.message, limit: error.limit, count: error.count }, { status: 402 });
+    console.error("Could not verify invoice allowance", error);
+    return NextResponse.json({ error: "Kontingent konnte nicht geprüft werden. Bitte versuchen Sie es später erneut." }, { status: 503 });
+  }
+  if (updatedCount !== 1) {
     return NextResponse.json({ error: "Die Rechnung wurde zwischenzeitlich geändert." }, { status: 409 });
   }
 

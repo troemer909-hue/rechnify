@@ -4,6 +4,7 @@ import { registerOcrExtractionWorker } from "@/server/jobs/extract-ocr";
 import { registerPdfTextExtractionWorker } from "@/server/jobs/extract-pdf-text";
 import { registerFieldExtractionWorker } from "@/server/jobs/extract-fields";
 import { registerZugferdGenerationWorker } from "@/server/jobs/generate-zugferd";
+import { registerAutoDeleteWorker } from "@/server/jobs/auto-delete";
 
 let bossPromise: Promise<PgBoss> | null = null;
 
@@ -20,6 +21,7 @@ export async function getQueue(): Promise<PgBoss> {
       await registerDocxExtractionWorker(boss);
       await registerFieldExtractionWorker(boss);
       await registerZugferdGenerationWorker(boss);
+      await registerAutoDeleteWorker(boss);
       return boss;
     })();
   }

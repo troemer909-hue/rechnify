@@ -30,17 +30,18 @@ export default async function InvoiceReviewPage({
       id: invoiceId,
       tenantId: session.activeTenantId,
       deletedAt: null,
-      status: "REVIEW",
+      status: { in: ["REVIEW", "FAILED"] },
       tenant: { memberships: { some: { userId: session.userId } } },
     },
     select: {
       id: true,
+      tenantId: true,
       originalFileKey: true,
       originalFileType: true,
       extractedData: true,
       isAmendment: true,
       originalInvoiceRef: true,
-      tenant: { select: { legalName: true } },
+      tenant: { select: { legalName: true, memberships: { where: { userId: session.userId }, select: { role: true }, take: 1 } } },
     },
   });
   if (!invoice) notFound();
@@ -119,6 +120,7 @@ export default async function InvoiceReviewPage({
             ocrConfidence={ocrConfidence}
             tenantLegalName={invoice.tenant.legalName}
             originalInvoiceRef={originalInvoiceRef}
+            tenantRole={invoice.tenant.memberships[0]?.role ?? "REVIEWER"}
           />
         </section>
       </div>
