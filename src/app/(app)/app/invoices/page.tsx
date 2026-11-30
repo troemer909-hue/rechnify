@@ -117,7 +117,7 @@ export default async function InvoiceHistoryPage({
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Rechnungen
           </p>
-          <h1 className="mt-2 font-heading text-3xl font-normal tracking-tight text-foreground">
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
             Verarbeitungsverlauf
           </h1>
         </div>

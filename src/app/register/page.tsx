@@ -78,7 +78,7 @@ export default function RegisterPage() {
 
       {/* Card */}
       <section className="w-full max-w-sm rounded-2xl border bg-card p-8 shadow-sm">
-        <h1 className="font-heading text-2xl font-normal tracking-tight text-card-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-card-foreground">
           Konto erstellen
         </h1>
         <p className="mt-1.5 text-sm text-muted-foreground">

@@ -69,7 +69,7 @@ export default async function DashboardPage() {
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           {tenant.name}
         </p>
-        <h1 className="mt-2 font-heading text-3xl font-normal tracking-tight text-foreground">
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
           Willkommen, {firstName}
         </h1>
       </header>

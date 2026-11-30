@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { TenantSwitcher } from "@/components/tenant-switcher";
 import { SignOutButton } from "@/components/sign-out-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export default async function ProtectedLayout({
   children,
@@ -12,7 +13,10 @@ export default async function ProtectedLayout({
   const session = await getSession();
   if (!session) redirect("/login");
 
-  const [memberships, user] = await Promise.all([
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const [memberships, user, tenant] = await Promise.all([
     db.tenantMembership.findMany({
       where: { userId: session.userId },
       orderBy: { invitedAt: "asc" },
@@ -22,6 +26,22 @@ export default async function ProtectedLayout({
       where: { id: session.userId },
       select: { email: true, name: true },
     }),
+    session.activeTenantId
+      ? db.tenant.findUnique({
+          where: { id: session.activeTenantId },
+          select: {
+            retentionDays: true,
+            subscription: { select: { status: true, currentPeriodEnd: true } },
+            _count: {
+              select: {
+                invoices: {
+                  where: { deletedAt: null, createdAt: { gte: monthStart } },
+                },
+              },
+            },
+          },
+        })
+      : Promise.resolve(null),
   ]);
 
   const displayName = user?.name ?? user?.email?.split("@")[0] ?? "Benutzer";
@@ -31,13 +51,24 @@ export default async function ProtectedLayout({
     .map((s) => s[0]?.toUpperCase() ?? "")
     .join("");
 
+  const activeSubscription =
+    (tenant?.subscription?.status === "active" &&
+      (!tenant.subscription.currentPeriodEnd || tenant.subscription.currentPeriodEnd > now)) ||
+    (tenant?.subscription?.status === "canceled" &&
+      !!tenant.subscription.currentPeriodEnd &&
+      tenant.subscription.currentPeriodEnd > now);
+
+  const invoiceLimit = activeSubscription ? 100 : 3;
+  const invoiceUsed = tenant?._count?.invoices ?? 0;
+  const usagePercent = Math.min(100, Math.round((invoiceUsed / invoiceLimit) * 100));
+
   return (
     <div className="min-h-screen md:grid md:grid-cols-[260px_minmax(0,1fr)]">
       {/* Sidebar */}
       <aside className="flex flex-col border-b bg-sidebar md:min-h-screen md:border-b-0 md:border-r md:border-sidebar-border">
         {/* Logo */}
         <div className="flex items-center justify-center px-6 py-6">
-          <Link href="/app" className="flex items-center justify-center">
+          <Link href="/app">
             <Image
               src="/logo.webp"
               alt="EInvoify"
@@ -58,15 +89,17 @@ export default async function ProtectedLayout({
         </div>
 
         {/* Tenant switcher */}
-        <div className="px-4">
-          <TenantSwitcher
-            tenants={memberships.map(({ tenantId, tenant }) => ({ tenantId, name: tenant.name }))}
-            activeTenantId={session.activeTenantId}
-          />
-        </div>
+        {memberships.length >= 2 && (
+          <div className="px-4">
+            <TenantSwitcher
+              tenants={memberships.map(({ tenantId, tenant }) => ({ tenantId, name: tenant.name }))}
+              activeTenantId={session.activeTenantId}
+            />
+          </div>
+        )}
 
         {/* Nav */}
-        <nav className="mt-6 flex-1 space-y-0.5 px-3">
+        <nav className="mt-4 flex-1 space-y-0.5 px-3">
           <NavItem href="/app" icon={<IconGrid />}>Übersicht</NavItem>
           <NavItem href="/app/invoices" icon={<IconDocument />}>Rechnungsverlauf</NavItem>
           <NavItem href="/app/invoices/new" icon={<IconUpload />}>Rechnung hochladen</NavItem>
@@ -74,22 +107,51 @@ export default async function ProtectedLayout({
           <NavItem href="/app/settings/members" icon={<IconUsers />}>Mitglieder</NavItem>
         </nav>
 
+        {/* Quota bar */}
+        {tenant && (
+          <div className="mx-3 mb-3 rounded-xl border border-sidebar-border bg-sidebar-accent/40 px-4 py-3">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-medium text-sidebar-foreground">
+                Rechnungen diesen Monat
+              </span>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {invoiceUsed}/{invoiceLimit}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${usagePercent}%` }}
+              />
+            </div>
+            {!activeSubscription && (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                <Link href="/app/invoices" className="text-primary hover:underline">
+                  Upgrade
+                </Link>{" "}
+                für bis zu 100/Monat
+              </p>
+            )}
+          </div>
+        )}
+
         {/* User card */}
-        <div className="mt-auto border-t border-sidebar-border p-3">
+        <div className="border-t border-sidebar-border p-3">
           <div className="flex items-center gap-3 rounded-xl px-2 py-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-sidebar-foreground leading-tight">
+              <p className="truncate text-sm font-semibold leading-tight text-sidebar-foreground">
                 {displayName}
               </p>
               {user?.email && (
-                <p className="truncate text-xs text-muted-foreground leading-tight mt-0.5">
+                <p className="truncate text-xs leading-tight text-muted-foreground mt-0.5">
                   {user.email}
                 </p>
               )}
             </div>
+            <ThemeToggle />
             <SignOutButton />
           </div>
         </div>
@@ -115,7 +177,7 @@ function NavItem({
       href={href}
       className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     >
-      <span className="shrink-0 opacity-70">{icon}</span>
+      <span className="shrink-0 opacity-60">{icon}</span>
       {children}
     </Link>
   );
@@ -124,52 +186,40 @@ function NavItem({
 function IconGrid() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="1" y="1" width="6" height="6" rx="1" />
-      <rect x="9" y="1" width="6" height="6" rx="1" />
-      <rect x="1" y="9" width="6" height="6" rx="1" />
-      <rect x="9" y="9" width="6" height="6" rx="1" />
+      <rect x="1" y="1" width="6" height="6" rx="1" /><rect x="9" y="1" width="6" height="6" rx="1" />
+      <rect x="1" y="9" width="6" height="6" rx="1" /><rect x="9" y="9" width="6" height="6" rx="1" />
     </svg>
   );
 }
-
 function IconDocument() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="M9 1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6L9 1z" />
-      <polyline points="9 1 9 6 14 6" />
-      <line x1="5" y1="9" x2="11" y2="9" />
-      <line x1="5" y1="12" x2="11" y2="12" />
+      <polyline points="9 1 9 6 14 6" /><line x1="5" y1="9" x2="11" y2="9" /><line x1="5" y1="12" x2="11" y2="12" />
     </svg>
   );
 }
-
 function IconUpload() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="M14 10v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-3" />
-      <polyline points="11 5 8 2 5 5" />
-      <line x1="8" y1="2" x2="8" y2="10" />
+      <polyline points="11 5 8 2 5 5" /><line x1="8" y1="2" x2="8" y2="10" />
     </svg>
   );
 }
-
 function IconBuilding() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 14V5l5-3 5 3v9H2z" />
-      <line x1="2" y1="14" x2="14" y2="14" />
-      <rect x="6" y="8" width="4" height="6" />
+      <path d="M2 14V5l5-3 5 3v9H2z" /><line x1="2" y1="14" x2="14" y2="14" /><rect x="6" y="8" width="4" height="6" />
     </svg>
   );
 }
-
 function IconUsers() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="6" cy="5" r="2.5" />
       <path d="M1 14v-1a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v1" />
-      <path d="M11 2.5a2.5 2.5 0 0 1 0 5" />
-      <path d="M15 14v-1a4 4 0 0 0-3-3.87" />
+      <path d="M11 2.5a2.5 2.5 0 0 1 0 5" /><path d="M15 14v-1a4 4 0 0 0-3-3.87" />
     </svg>
   );
 }
