@@ -1,13 +1,6 @@
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import type PgBoss from "pg-boss";
 import { db } from "@/lib/db";
-import { S3_BUCKET, s3 } from "@/lib/s3";
-
-function isMissingObject(error: unknown) {
-  if (!error || typeof error !== "object") return false;
-  const candidate = error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
-  return candidate.name === "NoSuchKey" || candidate.name === "NotFound" || candidate.Code === "NoSuchKey" || candidate.$metadata?.httpStatusCode === 404;
-}
+import { deleteFiles } from "@/lib/storage";
 
 export async function deleteExpiredInvoices(now = new Date()) {
   const invoices = await db.invoice.findMany({
@@ -26,12 +19,7 @@ export async function deleteExpiredInvoices(now = new Date()) {
     if (deadline > now.getTime()) continue;
 
     const keys = [...new Set([invoice.originalFileKey, invoice.zugferdFileKey, invoice.reportFileKey].filter((key): key is string => !!key))];
-    const outcomes = await Promise.allSettled(keys.map((Key) => s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key }))));
-    const failed = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected" && !isMissingObject(outcome.reason));
-    if (failed.length) {
-      console.error("Invoice files could not all be deleted; will retry", { invoiceId: invoice.id, errors: failed.map((result) => result.reason) });
-      continue;
-    }
+    await deleteFiles(keys);
     const result = await db.invoice.updateMany({ where: { id: invoice.id, tenantId: invoice.tenantId, deletedAt: null }, data: { deletedAt: now } });
     deleted += result.count;
   }

@@ -1,13 +1,12 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { TenantRole } from "@prisma/client";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getQueue } from "@/lib/queue";
-import { S3_BUCKET, s3 } from "@/lib/s3";
+import { writeBuffer, deleteFile } from "@/lib/storage";
 import { requireRole, UnauthorizedError } from "@/lib/rbac";
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -33,9 +32,9 @@ async function cleanUpUpload(invoiceId: string, tenantId: string, key: string) {
     console.error("Could not remove invoice after failed upload", error);
   }
   try {
-    await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
+    await deleteFile(key);
   } catch (error) {
-    console.error("Could not remove uploaded object after failed upload", error);
+    console.error("Could not remove uploaded file after failed upload", error);
   }
 }
 
@@ -53,12 +52,13 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   if (!tenantIdResult.success || !uploadTypeResult.success) {
     return { error: "Die Upload-Angaben sind ungültig.", status: 400 };
   }
-  const originalInvoiceRefResult = uploadTypeResult.data === "amendment"
-    ? originalInvoiceRefSchema.safeParse({
-        number: formData.get("originalInvoiceNumber"),
-        date: formData.get("originalInvoiceDate"),
-      })
-    : null;
+  const originalInvoiceRefResult =
+    uploadTypeResult.data === "amendment"
+      ? originalInvoiceRefSchema.safeParse({
+          number: formData.get("originalInvoiceNumber"),
+          date: formData.get("originalInvoiceDate"),
+        })
+      : null;
   if (originalInvoiceRefResult && !originalInvoiceRefResult.success) {
     return { error: "Bitte gib eine gültige Rechnungsnummer und ein Rechnungsdatum des Originals an.", status: 400 };
   }
@@ -76,10 +76,6 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   if (tenantIdResult.data !== context.tenantId) {
     return { error: "Der ausgewählte Mandant stimmt nicht mit deiner Sitzung überein.", status: 403 };
   }
-  if (!S3_BUCKET) {
-    console.error("S3_BUCKET is not configured");
-    return { error: "Der Dateispeicher ist nicht verfügbar.", status: 503 };
-  }
 
   const buffer = Buffer.from(await fileValue.arrayBuffer());
   const detected = await fileTypeFromBuffer(buffer);
@@ -90,16 +86,9 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   const invoiceId = randomUUID();
   const key = `${context.tenantId}/${invoiceId}/original.${detected.ext}`;
   try {
-    await s3.send(
-      new PutObjectCommand({
-        Bucket: S3_BUCKET,
-        Key: key,
-        Body: buffer,
-        ContentType: detected.mime,
-      }),
-    );
+    await writeBuffer(key, buffer);
   } catch (error) {
-    console.error("Invoice object upload failed", error);
+    console.error("Invoice file write failed", error);
     return { error: "Die Datei konnte nicht gespeichert werden. Bitte versuche es erneut.", status: 502 };
   }
 

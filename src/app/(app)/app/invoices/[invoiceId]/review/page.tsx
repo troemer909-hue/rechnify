@@ -1,5 +1,3 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { notFound, redirect } from "next/navigation";
 import sanitizeHtml from "sanitize-html";
 import { InvoiceReviewForm } from "@/components/pruefmaske/invoice-review-form";
@@ -7,7 +5,6 @@ import { PdfPreview } from "@/components/pruefmaske/pdf-preview";
 import { db } from "@/lib/db";
 import { invoiceFormSchema } from "@/lib/invoice-form-schema";
 import { getSession } from "@/lib/session";
-import { S3_BUCKET, s3 } from "@/lib/s3";
 import type { InvoiceData, SenderMatch } from "@/lib/types/invoice";
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -61,19 +58,13 @@ export default async function InvoiceReviewPage({
     ? { number: originalRefValue.number, date: originalRefValue.date }
     : null;
   const isPdf = invoice.originalFileType.toLowerCase() === "pdf";
-  const signedUrl = isPdf
-    ? await getSignedUrl(
-        s3,
-        new GetObjectCommand({ Bucket: S3_BUCKET, Key: invoice.originalFileKey }),
-        { expiresIn: 60 * 60 },
-      )
-    : null;
+  const fileUrl = isPdf ? `/api/files/${invoice.originalFileKey}` : null;
   const previewHtml = typeof extracted.previewHtml === "string"
     ? sanitizeHtml(extracted.previewHtml)
     : "";
 
-  const preview = isPdf && signedUrl ? (
-    <PdfPreview url={signedUrl} />
+  const preview = isPdf && fileUrl ? (
+    <PdfPreview url={fileUrl} />
   ) : previewHtml ? (
     <>
       <p className="border-b bg-blue-50 px-5 py-3 text-sm text-blue-950">Vorschau aus Quelldokument</p>
@@ -96,7 +87,7 @@ export default async function InvoiceReviewPage({
       <details className="mb-4 overflow-hidden rounded-xl border bg-card lg:hidden">
         <summary className="flex cursor-pointer list-none items-center gap-3 p-3">
           <span className="flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-white">
-            {isPdf && signedUrl ? <PdfPreview url={signedUrl} thumbnail /> : <span className="text-[10px] text-muted-foreground">DOCX</span>}
+            {isPdf && fileUrl ? <PdfPreview url={fileUrl} thumbnail /> : <span className="text-[10px] text-muted-foreground">DOCX</span>}
           </span>
           <span>
             <span className="block text-sm font-semibold">Quelldokument</span>
