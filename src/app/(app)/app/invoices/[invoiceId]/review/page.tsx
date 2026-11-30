@@ -1,5 +1,3 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { notFound, redirect } from "next/navigation";
 import sanitizeHtml from "sanitize-html";
 import { InvoiceReviewForm } from "@/components/pruefmaske/invoice-review-form";
@@ -7,7 +5,6 @@ import { PdfPreview } from "@/components/pruefmaske/pdf-preview";
 import { db } from "@/lib/db";
 import { invoiceFormSchema } from "@/lib/invoice-form-schema";
 import { getSession } from "@/lib/session";
-import { S3_BUCKET, s3 } from "@/lib/s3";
 import type { InvoiceData, SenderMatch } from "@/lib/types/invoice";
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -62,11 +59,7 @@ export default async function InvoiceReviewPage({
     : null;
   const isPdf = invoice.originalFileType.toLowerCase() === "pdf";
   const signedUrl = isPdf
-    ? await getSignedUrl(
-        s3,
-        new GetObjectCommand({ Bucket: S3_BUCKET, Key: invoice.originalFileKey }),
-        { expiresIn: 60 * 60 },
-      )
+    ? `/api/invoices/${invoice.id}/download?file=original`
     : null;
   const previewHtml = typeof extracted.previewHtml === "string"
     ? sanitizeHtml(extracted.previewHtml)

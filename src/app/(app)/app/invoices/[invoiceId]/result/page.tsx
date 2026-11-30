@@ -1,10 +1,7 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { notFound, redirect } from "next/navigation";
 import { GenerationStatus } from "@/components/pruefmaske/generation-status";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/session";
-import { S3_BUCKET, s3 } from "@/lib/s3";
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -39,12 +36,8 @@ export default async function InvoiceResultPage({
   const data = asObject(invoice.extractedData);
   const validation = asObject(invoice.validationResult);
   const validationErrors = Array.isArray(validation.errors) ? validation.errors : [];
-  const pdfUrl = invoice.zugferdFileKey
-    ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: S3_BUCKET, Key: invoice.zugferdFileKey }), { expiresIn: 3600 })
-    : null;
-  const reportUrl = invoice.reportFileKey
-    ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: S3_BUCKET, Key: invoice.reportFileKey }), { expiresIn: 3600 })
-    : null;
+  const pdfUrl = invoice.zugferdFileKey ? `/api/invoices/${invoiceId}/download?file=zugferd` : null;
+  const reportUrl = invoice.reportFileKey ? `/api/invoices/${invoiceId}/download?file=report` : null;
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">

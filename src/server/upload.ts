@@ -1,13 +1,12 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { TenantRole } from "@prisma/client";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getQueue } from "@/lib/queue";
-import { S3_BUCKET, s3 } from "@/lib/s3";
+import { uploadBuffer, deleteFile, checkQuota, incrementStorage, QuotaExceededError } from "@/lib/storage";
 import { requireRole, UnauthorizedError } from "@/lib/rbac";
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -26,16 +25,20 @@ export type UploadResult =
   | { invoiceId: string }
   | { error: string; status: number };
 
-async function cleanUpUpload(invoiceId: string, tenantId: string, key: string) {
+async function cleanUpUpload(invoiceId: string, tenantId: string, key: string, fileSize: number) {
   try {
     await db.invoice.deleteMany({ where: { id: invoiceId, tenantId } });
   } catch (error) {
     console.error("Could not remove invoice after failed upload", error);
   }
   try {
-    await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
+    await deleteFile(key);
+    if (fileSize > 0) {
+      const { decrementStorage } = await import("@/lib/storage");
+      await decrementStorage(tenantId, fileSize);
+    }
   } catch (error) {
-    console.error("Could not remove uploaded object after failed upload", error);
+    console.error("Could not remove uploaded file after failed upload", error);
   }
 }
 
@@ -76,10 +79,6 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   if (tenantIdResult.data !== context.tenantId) {
     return { error: "Der ausgewählte Mandant stimmt nicht mit deiner Sitzung überein.", status: 403 };
   }
-  if (!S3_BUCKET) {
-    console.error("S3_BUCKET is not configured");
-    return { error: "Der Dateispeicher ist nicht verfügbar.", status: 503 };
-  }
 
   const buffer = Buffer.from(await fileValue.arrayBuffer());
   const detected = await fileTypeFromBuffer(buffer);
@@ -87,19 +86,22 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     return { error: "Nur echte PDF- und DOCX-Dateien werden unterstützt.", status: 415 };
   }
 
+  try {
+    await checkQuota(context.tenantId, buffer.length);
+  } catch (error) {
+    if (error instanceof QuotaExceededError) {
+      return { error: error.message, status: 507 };
+    }
+    throw error;
+  }
+
   const invoiceId = randomUUID();
   const key = `${context.tenantId}/${invoiceId}/original.${detected.ext}`;
   try {
-    await s3.send(
-      new PutObjectCommand({
-        Bucket: S3_BUCKET,
-        Key: key,
-        Body: buffer,
-        ContentType: detected.mime,
-      }),
-    );
+    await uploadBuffer(key, buffer, detected.mime);
+    await incrementStorage(context.tenantId, buffer.length);
   } catch (error) {
-    console.error("Invoice object upload failed", error);
+    console.error("Invoice file upload failed", error);
     return { error: "Die Datei konnte nicht gespeichert werden. Bitte versuche es erneut.", status: 502 };
   }
 
@@ -127,7 +129,7 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     if (!jobId) throw new Error("The extraction job could not be queued.");
   } catch (error) {
     console.error("Invoice record or extraction job creation failed", error);
-    await cleanUpUpload(invoiceId, context.tenantId, key);
+    await cleanUpUpload(invoiceId, context.tenantId, key, buffer.length);
     return { error: "Die Datei wurde gespeichert, konnte aber nicht zur Verarbeitung eingereiht werden.", status: 503 };
   }
 

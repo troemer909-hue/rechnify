@@ -29,6 +29,7 @@ model Tenant {
   vatId            String?
   retentionDays    Int                @default(30)
   bizzifyAccountUuid String?          @unique
+  storageUsedBytes   BigInt            @default(0)
   credits           InvoiceCredit[]
   payments          Payment[]
   createdAt        DateTime           @default(now())
