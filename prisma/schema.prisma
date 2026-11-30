@@ -6,3 +6,149 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+model User {
+  id           String             @id @default(cuid())
+  email        String             @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime           @default(now())
+  memberships  TenantMembership[]
+  sessions     Session[]
+}
+
+model Tenant {
+  id               String             @id @default(cuid())
+  name             String
+  legalName        String
+  street           String
+  zip              String
+  city             String
+  country          String             @default("DE")
+  taxId            String?
+  vatId            String?
+  retentionDays    Int                @default(30)
+  bizzifyAccountUuid String?          @unique
+  credits           InvoiceCredit[]
+  payments          Payment[]
+  createdAt        DateTime           @default(now())
+  memberships      TenantMembership[]
+  invoices         Invoice[]
+  subscription     Subscription?
+  activeSessions   Session[]
+}
+
+enum TenantRole {
+  OWNER
+  ADMIN
+  EDITOR
+  REVIEWER
+}
+
+model TenantMembership {
+  id              String     @id @default(cuid())
+  user            User?      @relation(fields: [userId], references: [id])
+  userId          String?
+  tenant          Tenant     @relation(fields: [tenantId], references: [id])
+  tenantId        String
+  role            TenantRole
+  invitedAt       DateTime   @default(now())
+  email           String?
+  inviteTokenId   String?    @unique
+  inviteExpiresAt DateTime?
+
+  @@unique([userId, tenantId])
+  @@unique([tenantId, email])
+  @@index([email])
+  @@index([tenantId])
+}
+
+enum InvoiceStatus {
+  UPLOADED
+  EXTRACTING
+  REVIEW
+  CONFIRMED
+  GENERATING
+  DONE
+  FAILED
+}
+
+model Invoice {
+  id                 String        @id @default(cuid())
+  tenant             Tenant        @relation(fields: [tenantId], references: [id])
+  tenantId           String
+  status             InvoiceStatus @default(UPLOADED)
+  originalFileKey    String
+  originalFileType   String // "pdf" | "docx"
+  extractedData      Json?
+  confirmedData      Json?
+  zugferdFileKey     String?
+  reportFileKey      String?
+  isAmendment        Boolean       @default(false)
+  originalInvoiceRef Json? // { number: string, date: string }
+  validationResult   Json?
+  createdAt          DateTime      @default(now())
+  confirmedAt        DateTime?
+  confirmedBy        String?
+  downloadedAt       DateTime?
+  deletedAt          DateTime?
+  paidAt             DateTime?
+  payments           Payment[]
+
+  @@index([tenantId])
+  @@index([tenantId, status, createdAt])
+  @@index([deletedAt, createdAt])
+}
+
+model Payment {
+  id              String    @id @default(cuid())
+  invoice         Invoice?  @relation(fields: [invoiceId], references: [id])
+  invoiceId       String?
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+  bizzifySessionId String   @unique
+  product          String
+  paidAt           DateTime @default(now())
+  createdAt        DateTime @default(now())
+
+  @@index([invoiceId])
+  @@index([tenantId])
+}
+
+model InvoiceCredit {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  quantity    Int
+  remaining   Int
+  source      String
+  purchasedAt DateTime @default(now())
+
+  @@index([tenantId, remaining, purchasedAt])
+}
+
+model Subscription {
+  id                 String   @id @default(cuid())
+  tenantId           String   @unique
+  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+  bizzifyAccountUuid String
+  planKey            String
+  status             String
+  currentPeriodEnd   DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  activeTenantId String?
+  activeTenant   Tenant?  @relation(fields: [activeTenantId], references: [id], onDelete: SetNull)
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([activeTenantId])
+  @@index([expiresAt])
+}
