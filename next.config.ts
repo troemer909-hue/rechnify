@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
     "@anthropic-ai/sdk",
     "@react-pdf/renderer",
     "htmlparser2",
+    "sanitize-html",
     "mammoth",
     "pdf-parse",
     "pdf2pic",
