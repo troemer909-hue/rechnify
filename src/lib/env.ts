@@ -22,8 +22,8 @@ const envSchema = z.object({
   BIZZIFY_APP_KEY: z.string().optional(),
   BIZZIFY_INBOUND_SECRET: z.string().optional(),
 
-  // Resend
-  RESEND_API_KEY: z.string().min(1),
+  // Resend (optional — email features disabled when not set)
+  RESEND_API_KEY: z.string().min(1).optional(),
 
   // App
   NEXT_PUBLIC_APP_URL: z.string().url().optional(),
