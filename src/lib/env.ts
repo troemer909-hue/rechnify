@@ -23,7 +23,7 @@ const envSchema = z.object({
   BIZZIFY_INBOUND_SECRET: z.string().optional(),
 
   // Resend
-  RESEND_API_KEY: z.string().startsWith("re_"),
+  RESEND_API_KEY: z.string().min(1),
 
   // App
   NEXT_PUBLIC_APP_URL: z.string().url().optional(),
