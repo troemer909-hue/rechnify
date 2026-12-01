@@ -22,8 +22,13 @@ const envSchema = z.object({
   BIZZIFY_APP_KEY: z.string().optional(),
   BIZZIFY_INBOUND_SECRET: z.string().optional(),
 
-  // Resend (optional — email features disabled when not set)
-  RESEND_API_KEY: z.string().min(1).optional(),
+  // SMTP (optional — email features disabled when SMTP_HOST is not set)
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().optional(),
+  SMTP_SECURE: z.enum(["true", "false"]).optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().optional(),
 
   // App
   NEXT_PUBLIC_APP_URL: z.string().url().optional(),

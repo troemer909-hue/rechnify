@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { TenantRole } from "@prisma/client";
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { signInviteToken, verifyInviteToken } from "@/lib/invite-token";
@@ -49,8 +49,7 @@ export async function inviteMember(input: unknown): Promise<ActionResult> {
     return { ok: false, error: "Admins können keine Owner oder weiteren Admins einladen." };
   }
 
-  const resendApiKey = process.env.RESEND_API_KEY;
-  if (!resendApiKey) return { ok: false, error: "Der E-Mail-Versand ist nicht konfiguriert." };
+  if (!process.env.SMTP_HOST) return { ok: false, error: "Der E-Mail-Versand ist nicht konfiguriert." };
 
   const existing = await db.tenantMembership.findFirst({
     where: {
@@ -115,16 +114,22 @@ export async function inviteMember(input: unknown): Promise<ActionResult> {
     },
   });
 
-  const resend = new Resend(resendApiKey);
+  const transport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT ?? 587),
+    secure: process.env.SMTP_SECURE === "true",
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" }
+      : undefined,
+  });
   let deliveryError: unknown;
   try {
-    const response = await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL ?? "onboarding@resend.dev",
-      to: [parsed.data.email],
+    await transport.sendMail({
+      from: process.env.SMTP_FROM ?? process.env.SMTP_USER,
+      to: parsed.data.email,
       subject: `Einladung zu ${tenant.name} auf Rechnify`,
       html: `<p>Du wurdest eingeladen, dem Mandanten <strong>${escapeHtml(tenant.name)}</strong> auf Rechnify beizutreten.</p><p><a href="${escapeHtml(inviteUrl.toString())}">Einladung annehmen</a></p><p>Der Link ist sieben Tage gültig.</p>`,
     });
-    deliveryError = response.error;
   } catch (error) {
     deliveryError = error;
   }
