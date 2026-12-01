@@ -77,6 +77,31 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     return { error: "Der ausgewählte Mandant stimmt nicht mit deiner Sitzung überein.", status: 403 };
   }
 
+  // Quota check
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const tenant = await db.tenant.findUnique({
+    where: { id: context.tenantId },
+    select: {
+      subscription: { select: { status: true, currentPeriodEnd: true } },
+      _count: { select: { invoices: { where: { deletedAt: null, createdAt: { gte: monthStart } } } } },
+    },
+  });
+  const activeSubscription =
+    (tenant?.subscription?.status === "active" &&
+      (!tenant.subscription.currentPeriodEnd || tenant.subscription.currentPeriodEnd > now)) ||
+    (tenant?.subscription?.status === "canceled" &&
+      !!tenant.subscription.currentPeriodEnd &&
+      tenant.subscription.currentPeriodEnd > now);
+  const invoiceLimit = activeSubscription ? 100 : 3;
+  const invoiceUsed = tenant?._count?.invoices ?? 0;
+  if (invoiceUsed >= invoiceLimit) {
+    return {
+      error: `Du hast dein monatliches Limit von ${invoiceLimit} Rechnungen erreicht.`,
+      status: 429,
+    };
+  }
+
   const buffer = Buffer.from(await fileValue.arrayBuffer());
   const detected = await fileTypeFromBuffer(buffer);
   if (!detected || !supportedMimeTypes.has(detected.mime)) {
