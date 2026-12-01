@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
 import { getSession } from "@/lib/session";
 import { TenantSwitcher } from "@/components/tenant-switcher";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -16,7 +17,7 @@ export default async function ProtectedLayout({
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const [memberships, user, tenant] = await Promise.all([
+  const [memberships, user, tenant, storageAggregate] = await Promise.all([
     db.tenantMembership.findMany({
       where: { userId: session.userId },
       orderBy: { invitedAt: "asc" },
@@ -42,6 +43,12 @@ export default async function ProtectedLayout({
           },
         })
       : Promise.resolve(null),
+    session.activeTenantId
+      ? db.invoice.aggregate({
+          where: { tenantId: session.activeTenantId, deletedAt: null },
+          _sum: { originalFileSizeBytes: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   const displayName = user?.name ?? user?.email?.split("@")[0] ?? "Benutzer";
@@ -61,6 +68,17 @@ export default async function ProtectedLayout({
   const invoiceLimit = activeSubscription ? 100 : 3;
   const invoiceUsed = tenant?._count?.invoices ?? 0;
   const usagePercent = Math.min(100, Math.round((invoiceUsed / invoiceLimit) * 100));
+
+  const storageLimitMb = activeSubscription
+    ? env.SUBSCRIPTION_STORAGE_LIMIT_MB
+    : env.FREE_STORAGE_LIMIT_MB;
+  const storageUsedBytes = storageAggregate?._sum?.originalFileSizeBytes ?? 0;
+  const storageUsedMb = storageUsedBytes / (1024 * 1024);
+  const storagePercent = Math.min(100, Math.round((storageUsedMb / storageLimitMb) * 100));
+  function formatMb(mb: number): string {
+    if (mb >= 1024) return `${(mb / 1024).toFixed(1).replace(/\.0$/, "")} GB`;
+    return `${mb < 1 ? "<1" : Math.round(mb)} MB`;
+  }
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[260px_minmax(0,1fr)]">
@@ -109,27 +127,37 @@ export default async function ProtectedLayout({
 
         {/* Quota bar */}
         {tenant && (
-          <div className="mx-3 mb-3 rounded-xl border border-sidebar-border bg-sidebar-accent/40 px-4 py-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-sidebar-foreground">
-                Rechnungen diesen Monat
-              </span>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {invoiceUsed}/{invoiceLimit}
-              </span>
+          <div className="mx-3 mb-3 rounded-xl border border-sidebar-border bg-sidebar-accent/40 px-4 py-3 space-y-3">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-medium text-sidebar-foreground">Rechnungen diesen Monat</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{invoiceUsed}/{invoiceLimit}</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border">
+                <div
+                  className={`h-full rounded-full transition-all ${usagePercent >= 100 ? "bg-destructive" : "bg-primary"}`}
+                  style={{ width: `${usagePercent}%` }}
+                />
+              </div>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border">
-              <div
-                className="h-full rounded-full bg-primary transition-all"
-                style={{ width: `${usagePercent}%` }}
-              />
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-medium text-sidebar-foreground">Speicher</span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {formatMb(storageUsedMb)}/{formatMb(storageLimitMb)}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border">
+                <div
+                  className={`h-full rounded-full transition-all ${storagePercent >= 100 ? "bg-destructive" : storagePercent >= 80 ? "bg-amber-500" : "bg-primary"}`}
+                  style={{ width: `${storagePercent}%` }}
+                />
+              </div>
             </div>
             {!activeSubscription && (
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                <Link href="/app/invoices" className="text-primary hover:underline">
-                  Upgrade
-                </Link>{" "}
-                für bis zu 100/Monat
+              <p className="text-[11px] text-muted-foreground">
+                <Link href="/app/settings/tenant" className="text-primary hover:underline">Upgrade</Link>{" "}
+                für bis zu 100 Rechnungen/Monat
               </p>
             )}
           </div>

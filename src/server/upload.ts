@@ -5,6 +5,7 @@ import { TenantRole } from "@prisma/client";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
 import { getQueue } from "@/lib/queue";
 import { writeBuffer, deleteFile } from "@/lib/storage";
 import { requireRole, UnauthorizedError } from "@/lib/rbac";
@@ -22,7 +23,7 @@ const supportedMimeTypes = new Set([
 ]);
 
 export type UploadResult =
-  | { invoiceId: string }
+  | { invoiceId: string; storageWarning?: string }
   | { error: string; status: number };
 
 async function cleanUpUpload(invoiceId: string, tenantId: string, key: string) {
@@ -80,13 +81,19 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   // Quota check
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const tenant = await db.tenant.findUnique({
-    where: { id: context.tenantId },
-    select: {
-      subscription: { select: { status: true, currentPeriodEnd: true } },
-      _count: { select: { invoices: { where: { deletedAt: null, createdAt: { gte: monthStart } } } } },
-    },
-  });
+  const [tenant, storageAggregate] = await Promise.all([
+    db.tenant.findUnique({
+      where: { id: context.tenantId },
+      select: {
+        subscription: { select: { status: true, currentPeriodEnd: true } },
+        _count: { select: { invoices: { where: { deletedAt: null, createdAt: { gte: monthStart } } } } },
+      },
+    }),
+    db.invoice.aggregate({
+      where: { tenantId: context.tenantId, deletedAt: null },
+      _sum: { originalFileSizeBytes: true },
+    }),
+  ]);
   const activeSubscription =
     (tenant?.subscription?.status === "active" &&
       (!tenant.subscription.currentPeriodEnd || tenant.subscription.currentPeriodEnd > now)) ||
@@ -101,11 +108,29 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
       status: 429,
     };
   }
+  const storageLimitMb = activeSubscription
+    ? env.SUBSCRIPTION_STORAGE_LIMIT_MB
+    : env.FREE_STORAGE_LIMIT_MB;
+  const storageLimitBytes = storageLimitMb * 1024 * 1024;
+  const storageUsedBytes = storageAggregate._sum.originalFileSizeBytes ?? 0;
 
   const buffer = Buffer.from(await fileValue.arrayBuffer());
   const detected = await fileTypeFromBuffer(buffer);
   if (!detected || !supportedMimeTypes.has(detected.mime)) {
     return { error: "Nur echte PDF- und DOCX-Dateien werden unterstützt.", status: 415 };
+  }
+
+  // Storage quota check (after buffer size is known)
+  let storageWarning: string | undefined;
+  if (storageUsedBytes + buffer.byteLength > storageLimitBytes) {
+    if (activeSubscription) {
+      return {
+        error: `Dein Speicherlimit von ${storageLimitMb >= 1024 ? `${storageLimitMb / 1024} GB` : `${storageLimitMb} MB`} ist erreicht. Lösche alte Rechnungen oder erweitere dein Kontingent.`,
+        status: 429,
+      };
+    }
+    // Free tier: warn but allow
+    storageWarning = `Dein Speicherlimit von ${storageLimitMb} MB ist erreicht. Upgrade auf ein Abo für mehr Speicher.`;
   }
 
   const invoiceId = randomUUID();
@@ -125,6 +150,7 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
         status: "UPLOADED",
         originalFileKey: key,
         originalFileType: detected.ext,
+        originalFileSizeBytes: buffer.byteLength,
         isAmendment: uploadTypeResult.data === "amendment",
         originalInvoiceRef: originalInvoiceRefResult?.success ? originalInvoiceRefResult.data : undefined,
       },
@@ -145,5 +171,5 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     return { error: "Die Datei wurde gespeichert, konnte aber nicht zur Verarbeitung eingereiht werden.", status: 503 };
   }
 
-  return { invoiceId };
+  return { invoiceId, ...(storageWarning ? { storageWarning } : {}) };
 }

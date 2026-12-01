@@ -9,6 +9,9 @@ const envSchema = z.object({
 
   // Local filesystem storage (optional — defaults to ./uploads)
   UPLOAD_DIR: z.string().optional(),
+  // Storage quota in MB (per tenant, across all non-deleted invoices)
+  FREE_STORAGE_LIMIT_MB: z.coerce.number().positive().default(500),
+  SUBSCRIPTION_STORAGE_LIMIT_MB: z.coerce.number().positive().default(10240),
 
   // Anthropic / Claude
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-"),

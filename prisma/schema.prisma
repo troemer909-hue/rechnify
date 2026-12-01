@@ -78,8 +78,9 @@ model Invoice {
   tenant             Tenant        @relation(fields: [tenantId], references: [id])
   tenantId           String
   status             InvoiceStatus @default(UPLOADED)
-  originalFileKey    String
-  originalFileType   String // "pdf" | "docx"
+  originalFileKey       String
+  originalFileType      String // "pdf" | "docx"
+  originalFileSizeBytes Int?
   extractedData      Json?
   confirmedData      Json?
   zugferdFileKey     String?
