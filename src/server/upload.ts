@@ -91,14 +91,14 @@ export async function uploadInvoice(formData: FormData, deviceAuth?: { tenantId:
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const [tenant, storageAggregate] = await Promise.all([
     db.tenant.findUnique({
-      where: { id: context.tenantId },
+      where: { id: authenticatedTenantId },
       select: {
         subscription: { select: { status: true, currentPeriodEnd: true } },
         _count: { select: { invoices: { where: { deletedAt: null, createdAt: { gte: monthStart } } } } },
       },
     }),
     db.invoice.aggregate({
-      where: { tenantId: context.tenantId, deletedAt: null },
+      where: { tenantId: authenticatedTenantId, deletedAt: null },
       _sum: { originalFileSizeBytes: true },
     }),
   ]);
