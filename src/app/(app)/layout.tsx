@@ -29,6 +29,7 @@ export default async function ProtectedLayout({
           <Link href="/app/invoices" className="rounded-md px-3 py-2 hover:bg-muted">Rechnungsverlauf</Link>
           <Link href="/app/invoices/new" className="rounded-md px-3 py-2 hover:bg-muted">Rechnung hochladen</Link>
           <Link href="/app/settings/tenant" className="rounded-md px-3 py-2 hover:bg-muted">Mandant & Stammdaten</Link>
+          <Link href="/app/settings/printer" className="rounded-md px-3 py-2 hover:bg-muted">Drucker-Tokens</Link>
           <Link href="/app/settings/members" className="rounded-md px-3 py-2 hover:bg-muted">Mitglieder</Link>
         </nav>
       </aside>
