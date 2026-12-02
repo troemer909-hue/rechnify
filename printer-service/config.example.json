@@ -1,0 +1,6 @@
+{
+  "apiUrl": "https://app.einvoify.de",
+  "deviceToken": "einv_REPLACE_WITH_TOKEN_FROM_SETTINGS",
+  "tenantId": "REPLACE_WITH_TENANT_ID",
+  "port": 63100
+}
