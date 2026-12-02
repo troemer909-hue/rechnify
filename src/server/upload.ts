@@ -39,7 +39,7 @@ async function cleanUpUpload(invoiceId: string, tenantId: string, key: string) {
   }
 }
 
-export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
+export async function uploadInvoice(formData: FormData, deviceAuth?: { tenantId: string }): Promise<UploadResult> {
   const fileValue = formData.get("file");
   if (!(fileValue instanceof File) || fileValue.size === 0) {
     return { error: "Bitte wähle eine PDF- oder DOCX-Datei aus.", status: 400 };
@@ -63,18 +63,26 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     return { error: "Bitte gib eine gültige Rechnungsnummer und ein Rechnungsdatum des Originals an.", status: 400 };
   }
 
-  let context;
-  try {
-    context = await requireRole(TenantRole.EDITOR);
-  } catch (error) {
-    if (error instanceof UnauthorizedError) {
-      return { error: "Du darfst in diesem Mandanten keine Rechnungen hochladen.", status: 403 };
+  let authenticatedTenantId: string;
+  if (deviceAuth) {
+    authenticatedTenantId = deviceAuth.tenantId;
+    if (tenantIdResult.data !== authenticatedTenantId) {
+      return { error: "Der ausgewählte Mandant stimmt nicht mit dem Device-Token überein.", status: 403 };
     }
-    throw error;
-  }
-
-  if (tenantIdResult.data !== context.tenantId) {
-    return { error: "Der ausgewählte Mandant stimmt nicht mit deiner Sitzung überein.", status: 403 };
+  } else {
+    let context;
+    try {
+      context = await requireRole(TenantRole.EDITOR);
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        return { error: "Du darfst in diesem Mandanten keine Rechnungen hochladen.", status: 403 };
+      }
+      throw error;
+    }
+    authenticatedTenantId = context.tenantId;
+    if (tenantIdResult.data !== authenticatedTenantId) {
+      return { error: "Der ausgewählte Mandant stimmt nicht mit deiner Sitzung überein.", status: 403 };
+    }
   }
   if (!S3_BUCKET) {
     console.error("S3_BUCKET is not configured");
@@ -88,7 +96,7 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
   }
 
   const invoiceId = randomUUID();
-  const key = `${context.tenantId}/${invoiceId}/original.${detected.ext}`;
+  const key = `${authenticatedTenantId}/${invoiceId}/original.${detected.ext}`;
   try {
     await s3.send(
       new PutObjectCommand({
@@ -107,7 +115,7 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     await db.invoice.create({
       data: {
         id: invoiceId,
-        tenantId: context.tenantId,
+        tenantId: authenticatedTenantId,
         status: "UPLOADED",
         originalFileKey: key,
         originalFileType: detected.ext,
@@ -120,14 +128,14 @@ export async function uploadInvoice(formData: FormData): Promise<UploadResult> {
     const jobName = detected.ext === "pdf" ? "extract-pdf-text" : "extract-docx";
     const jobId = await boss.send(jobName, {
       invoiceId,
-      tenantId: context.tenantId,
+      tenantId: authenticatedTenantId,
       originalFileKey: key,
       originalFileType: detected.ext,
     });
     if (!jobId) throw new Error("The extraction job could not be queued.");
   } catch (error) {
     console.error("Invoice record or extraction job creation failed", error);
-    await cleanUpUpload(invoiceId, context.tenantId, key);
+    await cleanUpUpload(invoiceId, authenticatedTenantId, key);
     return { error: "Die Datei wurde gespeichert, konnte aber nicht zur Verarbeitung eingereiht werden.", status: 503 };
   }
 
