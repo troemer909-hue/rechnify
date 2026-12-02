@@ -122,6 +122,7 @@ export default async function ProtectedLayout({
           <NavItem href="/app/invoices" icon={<IconDocument />}>Rechnungsverlauf</NavItem>
           <NavItem href="/app/invoices/new" icon={<IconUpload />}>Rechnung hochladen</NavItem>
           <NavItem href="/app/settings/tenant" icon={<IconBuilding />}>Mandant & Stammdaten</NavItem>
+          <NavItem href="/app/settings/printer" icon={<IconPrinter />}>Drucker-Tokens</NavItem>
           <NavItem href="/app/settings/members" icon={<IconUsers />}>Mitglieder</NavItem>
         </nav>
 
@@ -248,6 +249,14 @@ function IconUsers() {
       <circle cx="6" cy="5" r="2.5" />
       <path d="M1 14v-1a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v1" />
       <path d="M11 2.5a2.5 2.5 0 0 1 0 5" /><path d="M15 14v-1a4 4 0 0 0-3-3.87" />
+    </svg>
+  );
+}
+function IconPrinter() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 4V1h8v3" /><rect x="1" y="4" width="14" height="7" rx="1" />
+      <path d="M4 11v4h8v-4" /><line x1="4" y1="13" x2="12" y2="13" /><circle cx="12" cy="7.5" r="0.75" fill="currentColor" stroke="none" />
     </svg>
   );
 }
