@@ -1,7 +1,7 @@
 # macOS CUPS backend
 
-`einvoify` is a CUPS network backend for macOS 13+. It accepts PDF jobs, uploads them to `POST /api/upload` as a tenant-scoped multipart form, and authenticates with the bearer Device-Token. It supports the CUPS discovery call and returns retryable status for network and temporary server failures. The upload is limited to 25 MB.
+`einvoify` is a Bash CUPS backend for macOS 13+. It accepts PDF jobs, builds a tenant-scoped multipart upload for `POST /api/upload`, authenticates with the bearer Device-Token, and confirms success from the returned invoice ID. It uses Apple-provided `curl`, `plutil`, and `osascript`; no Python runtime is needed. Jobs over 25 MB and non-PDF documents are rejected.
 
-The job user's configuration is read from `~/.config/einvoify/config.json`; this resolves to the print job owner's home directory even when CUPS runs the backend as root. The installer in `../macos` provisions the configuration directory for the current user. Required fields are `apiUrl`, `deviceToken`, and `tenantId`.
+The job user's config is read from `~/.config/einvoify/config.json`; the backend resolves the print owner home directory even when CUPS runs it as root. The config must contain `apiUrl`, `deviceToken`, and `tenantId`. The backend keeps the token out of the `curl` process arguments.
 
-CUPS submits PDF to the backend using the included PDF-capable queue description. A PDF-capable driver is required; the backend rejects other formats instead of uploading them as PDFs.
+The included PPD makes the queue PDF-capable. `public/downloads/install-printer-mac.sh` downloads and installs the backend, PPD, and printer queue. On macOS versions where System Integrity Protection blocks writes to `/usr/lib/cups/backend`, the installer creates a separate CUPS `ServerBin` under `/usr/local`, links Apple's existing CUPS tools, and restores the original CUPS config during uninstall.
