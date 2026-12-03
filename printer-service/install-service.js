@@ -14,15 +14,26 @@ if (!fs.existsSync(configPath)) {
   console.error(`Konfiguration fehlt: ${configPath}. Führe zuerst scripts\\configure.ps1 aus.`);
   process.exit(1);
 }
+try {
+  const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  if (!/^https:\/\//i.test(config.apiUrl) || !/^einv_[a-f0-9]{64}$/i.test(config.deviceToken) || !String(config.tenantId || "").trim()) {
+    throw new Error("apiUrl, Device-Token und Tenant-ID müssen gültig sein.");
+  }
+} catch (error) {
+  console.error(`Konfiguration ist ungültig: ${error.message}`);
+  process.exit(1);
+}
 
 const service = new Service({
-  name: "EInvoify Local IPP Printer",
+  name: "EInvoify Printer Service",
   description: "Empfängt lokale IPP-Druckjobs und reicht Rechnungen bei EInvoify ein.",
   script: path.join(__dirname, "service.js"),
+  execPath: process.execPath,
   env: [
     { name: "APPDATA", value: appData },
     { name: "EINVOIFY_CONFIG_PATH", value: configPath },
   ],
+  logOnAs: { domain: "NT AUTHORITY", account: "LocalService", password: "" },
 });
 
 service.on("install", () => {

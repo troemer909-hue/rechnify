@@ -113,7 +113,7 @@ export function PrinterTokenManager() {
     </section>}
 
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-lg font-semibold">Registrierte Drucker</h2><p className="mt-1 text-sm text-muted-foreground">Jeder installierte Drucker sollte einen eigenen Token erhalten.</p></div>
+      <div><h2 className="text-lg font-semibold">Registrierte Drucker</h2><p className="mt-1 text-sm text-muted-foreground">Jeder installierte Drucker sollte einen eigenen Token erhalten.</p><a className="mt-2 inline-block text-sm font-medium text-primary underline" href="https://github.com/troemer909-hue/rechnify/releases/latest/download/EInvoify-Printer-Setup.exe">Windows-Installer herunterladen</a></div>
       <button type="button" onClick={() => setCreateOpen(true)} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Neuen Token erstellen</button>
     </div>
 

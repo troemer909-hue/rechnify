@@ -44,3 +44,11 @@ Die lokale Warteschlange liegt in `%APPDATA%\EInvoify\spool`. Druckdateien werde
 ## Protokoll und Sicherheit
 
 Der HTTP-Listener ist ausschließlich an `127.0.0.1` gebunden. Der Dienst überträgt den Device-Token nur im HTTPS-Authorization-Header an Rechnify. Er speichert den Token lokal in der Benutzerkonfiguration; widerrufe ihn in den Rechnify-Einstellungen, wenn der PC nicht mehr verwendet wird. Gerätetokens sind an den Mandanten gebunden und werden nicht an Benutzer-Sitzungen gekoppelt.
+
+## Windows Installer
+
+Der NSIS-Installer wird durch das Windows-Buildskript und den GitHub-Release-Workflow erstellt. Er bündelt Node.js, registriert `EInvoify Printer Service` als `LocalService`, richtet den lokalen IPP-Drucker ein und öffnet anschließend die Konfiguration. Konfiguration und lokale Warteschlange bleiben bei der Deinstallation erhalten. NSIS unterstützt die stille Installation mit `/S`, sofern die Konfiguration bereits mit einem gültigen Token und einer Tenant-ID vorbereitet wurde.
+
+Für einen signierten Installer muss das Release mit einem Code-Signing-Zertifikat gebaut werden. Ohne Zertifikat kann Windows SmartScreen den üblichen Warnhinweis anzeigen.
+
+Ein versionierter Tag `printer-v*` startet den Windows-Build und veröffentlicht das Setup als GitHub-Release-Asset. Für Authenticode-Signierung müssen die Repository-Secrets `WINDOWS_SIGNING_CERTIFICATE_BASE64` und `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` gesetzt sein; ohne diese Secrets wird das Setup unsigniert veröffentlicht.
