@@ -1,0 +1,30 @@
+*PPD-Adobe: "4.3"
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "EINVOPDF.PPD"
+*Manufacturer: "EInvoify"
+*Product: "(EInvoify PDF Printer)"
+*ModelName: "EInvoify PDF Printer"
+*NickName: "EInvoify PDF Printer"
+*ShortNickName: "EInvoify"
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*ColorDevice: True
+*DefaultColorSpace: RGB
+*FileSystem: False
+*Throughput: "1"
+*TTRasterizer: Type42
+*cupsVersion: 2.4
+*cupsModelNumber: 1
+*cupsFilter2: "application/vnd.cups-pdf application/pdf 0 -"
+*OpenUI *PageSize/Page Size: PickOne
+*DefaultPageSize: A4
+*PageSize A4/A4: ""
+*CloseUI: *PageSize
+*OpenUI *ColorModel/Color Mode: PickOne
+*DefaultColorModel: RGB
+*ColorModel RGB/Color: ""
+*CloseUI: *ColorModel
+*DefaultResolution: 300dpi
