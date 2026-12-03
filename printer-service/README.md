@@ -52,3 +52,13 @@ Der NSIS-Installer wird durch das Windows-Buildskript und den GitHub-Release-Wor
 Für einen signierten Installer muss das Release mit einem Code-Signing-Zertifikat gebaut werden. Ohne Zertifikat kann Windows SmartScreen den üblichen Warnhinweis anzeigen.
 
 Ein versionierter Tag `printer-v*` startet den Windows-Build und veröffentlicht das Setup als GitHub-Release-Asset. Für Authenticode-Signierung müssen die Repository-Secrets `WINDOWS_SIGNING_CERTIFICATE_BASE64` und `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` gesetzt sein; ohne diese Secrets wird das Setup unsigniert veröffentlicht.
+
+## macOS CUPS-Backend
+
+Für macOS 13+ installierst du das CUPS-Backend im Terminal mit:
+
+```bash
+curl -fsSL https://app.einvoify.de/downloads/install-printer-mac.sh | bash
+```
+
+Der Installer registriert den PDF-Drucker und öffnet anschließend `~/.config/einvoify/config.json`. Trage Device-Token und Tenant-ID aus den Drucker-Einstellungen ein. Zur Deinstallation führe `curl -fsSL https://app.einvoify.de/downloads/uninstall-printer-mac.sh | bash` aus; Konfiguration und Druckwarteschlange bleiben erhalten.
