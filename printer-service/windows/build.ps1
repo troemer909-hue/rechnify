@@ -23,7 +23,6 @@ try {
   Pop-Location
   Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
 }
-Copy-Item (Join-Path $PSScriptRoot 'config.empty.json') $dist
 $binary = Join-Path $dist 'einvoify-printer.exe'
 if ((Get-Item $binary).Length -ge 10000000) { throw 'Service binary is at least 10 MB.' }
 

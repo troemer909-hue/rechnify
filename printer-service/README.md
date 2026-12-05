@@ -8,7 +8,7 @@ Voraussetzungen: Windows 10 oder 11, Administratorrechte zur Installation, ein D
 
 ### Installation
 
-Lade `EInvoify-Printer-Setup.exe` aus dem GitHub-Release herunter und starte es. Der Installer öffnet `%APPDATA%\EInvoify\config.json`; trage dort API-URL, Device-Token und Tenant-ID ein und speichere die Datei. Danach installiert der Installer den automatisch startenden Windows-Dienst und registriert den IPP-Drucker.
+Lade `EInvoify-Printer-Setup.exe` aus dem GitHub-Release herunter und starte es. Gib Device-Token und Tenant-ID aus **Rechnify → Einstellungen → Drucker-Tokens** ein. Der Dialog prüft das Tokenformat und die erlaubten Zeichen der Tenant-ID. Anschließend legt der Installer die Konfiguration an, installiert und startet den Windows-Dienst automatisch und registriert den IPP-Drucker.
 
 Die Konfiguration sieht so aus:
 
@@ -21,7 +21,7 @@ Die Konfiguration sieht so aus:
 }
 ```
 
-Das Binary liegt im Installationsordner als `einvoify-printer.exe`. Es unterstützt außerdem `--install --config <Pfad>` und `--uninstall`; ohne Optionen läuft es im Vordergrund. Für eine stille Installation (`/S`) muss die gültige Konfiguration vorab angelegt sein.
+Das heruntergeladene Setup ist eine einzelne EXE mit dem eingebetteten Go-Dienst. Es benötigt keine separate Node.js-, Go- oder .NET-Installation. Das Dienst-Binary liegt im Installationsordner als `einvoify-printer.exe`; es unterstützt `--install --config <Pfad>` und `--uninstall`. Für eine stille Installation (`/S`) muss die gültige Konfiguration vorab angelegt sein.
 
 Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Status-Metadaten bleiben für IPP-Jobabfragen erhalten. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
 
