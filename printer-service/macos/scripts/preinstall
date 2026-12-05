@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+
+alert_user() {
+  /bin/launchctl asuser "$CONSOLE_UID" /usr/bin/osascript -e "display alert \"EInvoify-Drucker\" message \"$1\" as critical" >/dev/null 2>&1 || true
+}
+
+MACOS_VERSION=$(/usr/bin/sw_vers -productVersion)
+MACOS_MAJOR=${MACOS_VERSION%%.*}
+MACOS_MINOR=${MACOS_VERSION#*.}
+MACOS_MINOR=${MACOS_MINOR%%.*}
+if (( MACOS_MAJOR < 12 || (MACOS_MAJOR == 12 && MACOS_MINOR < 3) )); then
+  echo "EInvoify requires macOS 12.3 or newer (Apple Python 3)." >&2
+  exit 1
+fi
+for tool in /usr/bin/python3 /usr/sbin/lpadmin /usr/bin/osascript /usr/bin/dscl; do
+  if [[ ! -x "$tool" ]]; then echo "Required macOS tool is missing: $tool" >&2; exit 1; fi
+done
+
+CONSOLE_USER=$(/usr/bin/stat -f %Su /dev/console)
+if [[ -z "$CONSOLE_USER" || "$CONSOLE_USER" == "root" || "$CONSOLE_USER" == "loginwindow" ]]; then
+  echo "No signed-in macOS user was found for the token dialog." >&2
+  exit 1
+fi
+CONSOLE_UID=$(/usr/bin/id -u "$CONSOLE_USER")
+USER_GROUP=$(/usr/bin/id -gn "$CONSOLE_USER")
+USER_HOME=$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')
+if [[ -z "$USER_HOME" || ! -d "$USER_HOME" ]]; then
+  echo "Could not find the signed-in user's home directory." >&2
+  exit 1
+fi
+
+if ! TOKEN=$(/bin/launchctl asuser "$CONSOLE_UID" /usr/bin/osascript \
+  -e 'display dialog "Bitte gib deinen EInvoify-Drucker-Token ein:" default answer "" with hidden answer buttons {"Abbrechen", "Weiter"} default button "Weiter" cancel button "Abbrechen"' \
+  -e 'text returned of result' 2>/dev/null); then
+  alert_user "Die Installation wurde abgebrochen."
+  exit 1
+fi
+if [[ ! "$TOKEN" =~ ^einv_[a-fA-F0-9]{64}$ ]]; then
+  alert_user "Der Token muss mit einv_ beginnen und 64 Hex-Zeichen enthalten."
+  exit 1
+fi
+
+if ! TENANT_ID=$(/bin/launchctl asuser "$CONSOLE_UID" /usr/bin/osascript \
+  -e 'display dialog "Bitte gib die Tenant-ID aus Einstellungen → Drucker-Tokens ein:" default answer "" buttons {"Abbrechen", "Weiter"} default button "Weiter" cancel button "Abbrechen"' \
+  -e 'text returned of result' 2>/dev/null); then
+  alert_user "Die Installation wurde abgebrochen."
+  exit 1
+fi
+if [[ ! "$TENANT_ID" =~ ^[a-zA-Z0-9_-]{1,128}$ ]]; then
+  alert_user "Die Tenant-ID enthält ungültige Zeichen."
+  exit 1
+fi
+
+CONFIG_DIR="$USER_HOME/.config/einvoify"
+if [[ ! -d "$USER_HOME/.config" ]]; then
+  /bin/mkdir -p "$USER_HOME/.config"
+  /usr/sbin/chown "$CONSOLE_USER:$USER_GROUP" "$USER_HOME/.config"
+  /bin/chmod 700 "$USER_HOME/.config"
+fi
+/bin/mkdir -p "$CONFIG_DIR"
+/bin/chmod 700 "$CONFIG_DIR"
+/usr/sbin/chown "$CONSOLE_USER:$USER_GROUP" "$CONFIG_DIR"
+TEMP_CONFIG=$(/usr/bin/mktemp "$CONFIG_DIR/.config.XXXXXX")
+trap '/bin/rm -f "$TEMP_CONFIG"' EXIT
+# Both values are restricted to safe ASCII characters above, so this JSON write
+# needs no shell or JSON escaping that could corrupt the credentials.
+/bin/printf '{\n  "apiUrl": "https://app.einvoify.de",\n  "deviceToken": "%s",\n  "tenantId": "%s"\n}\n' "$TOKEN" "$TENANT_ID" > "$TEMP_CONFIG"
+/bin/chmod 600 "$TEMP_CONFIG"
+/usr/sbin/chown "$CONSOLE_USER:$USER_GROUP" "$TEMP_CONFIG"
+/bin/mv -f "$TEMP_CONFIG" "$CONFIG_DIR/config.json"
+/usr/sbin/chown "$CONSOLE_USER:$USER_GROUP" "$CONFIG_DIR/config.json"
+unset TOKEN TENANT_ID
+exit 0

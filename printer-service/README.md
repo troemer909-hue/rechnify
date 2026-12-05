@@ -35,12 +35,8 @@ Auf Windows mit Go 1.27.4 und NSIS:
 
 Das Skript baut ein statisch gelinktes amd64-Binary und den NSIS-Installer. Die GitHub-Action veröffentlicht den Installer bei einem Tag `printer-v*`. Für Authenticode-Signierung können die Repository-Secrets `WINDOWS_SIGNING_CERTIFICATE_BASE64` und `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` gesetzt werden.
 
-## macOS CUPS-Backend
+## macOS DMG-Installer
 
-Für macOS 12.3+ installierst du das Python-3-CUPS-Backend im Terminal mit:
+Lade `EInvoify-Printer-macOS.dmg` aus dem GitHub-Release herunter, öffne das Image und starte das enthaltene `EInvoify-Printer.pkg`. Der macOS-Installer fragt den Device-Token und die Tenant-ID ab und richtet den Drucker ohne Terminal ein. Er benötigt macOS 12.3 oder neuer, das mitgelieferte `/usr/bin/python3` sowie die integrierten CUPS-Werkzeuge; Homebrew oder manuell installierte Laufzeiten sind nicht nötig.
 
-```bash
-curl -fsSL https://app.einvoify.de/downloads/install-printer-mac.sh | bash
-```
-
-Der Installer fragt Device-Token und Tenant-ID bei der ersten Einrichtung ab und schreibt sie geschützt nach `~/.config/einvoify/config.json`; bei Updates bleiben vorhandene gültige Daten erhalten. Das Backend nutzt nur `/usr/bin/python3` und dessen Standardbibliothek, ohne Go, Homebrew oder zusätzliche Laufzeiten. Es wiederholt vorübergehende Upload-Fehler höchstens drei Mal mit 1- und 5-Sekunden-Backoff. Zur Deinstallation führe `curl -fsSL https://app.einvoify.de/downloads/uninstall-printer-mac.sh | bash` aus; Konfiguration und Druckwarteschlange bleiben erhalten.
+Das Paket installiert das Python-Backend, die PDF-PPD und registriert die `EInvoify`-Druckerwarteschlange. Es schreibt die Zugangsdaten mit Benutzerrechten nach `~/.config/einvoify/config.json`. Uploads werden höchstens drei Mal mit 1- und 5-Sekunden-Backoff wiederholt. Das Uninstall-Skript entfernt Drucker und Backend; die Konfiguration bleibt für eine spätere Neuinstallation erhalten.

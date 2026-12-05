@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: printer-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-installer:
     runs-on: windows-latest
