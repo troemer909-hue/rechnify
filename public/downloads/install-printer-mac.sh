@@ -13,11 +13,15 @@ PRINTER_NAME="EInvoify"
 TMP_DIR=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/einvoify-install.XXXXXX")
 trap '/bin/rm -rf "$TMP_DIR"' EXIT
 
-if [[ "$(/usr/bin/sw_vers -productVersion | /usr/bin/cut -d. -f1)" -lt 13 ]]; then
-  echo "EInvoify printer requires macOS 13 or newer." >&2
+MACOS_VERSION=$(/usr/bin/sw_vers -productVersion)
+MACOS_MAJOR=${MACOS_VERSION%%.*}
+MACOS_MINOR=${MACOS_VERSION#*.}
+MACOS_MINOR=${MACOS_MINOR%%.*}
+if (( MACOS_MAJOR < 12 || (MACOS_MAJOR == 12 && MACOS_MINOR < 3) )); then
+  echo "EInvoify printer requires macOS 12.3 or newer (Apple Python 3)." >&2
   exit 1
 fi
-for tool in /usr/bin/curl /usr/bin/plutil /usr/sbin/lpadmin /usr/sbin/lpstat; do
+for tool in /usr/bin/python3 /usr/bin/curl /usr/sbin/lpadmin /usr/sbin/lpstat; do
   if [[ ! -x "$tool" ]]; then echo "Required macOS tool is missing: $tool" >&2; exit 1; fi
 done
 
@@ -34,6 +38,55 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
 JSON
 fi
 chmod 600 "$CONFIG_FILE"
+
+# Ask for credentials on first install without exposing the token in shell history
+# or command-line arguments. Keep existing valid credentials during upgrades.
+/usr/bin/python3 - "$CONFIG_FILE" <<'PY'
+import getpass
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+config_path = Path(sys.argv[1])
+try:
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+except (OSError, UnicodeError, json.JSONDecodeError):
+    config = {}
+if not isinstance(config, dict):
+    config = {}
+token_pattern = re.compile(r"^einv_[a-fA-F0-9]{64}$")
+tenant_pattern = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
+if token_pattern.fullmatch(str(config.get("deviceToken", ""))) and tenant_pattern.fullmatch(str(config.get("tenantId", ""))):
+    print("Vorhandener EInvoify-Token und Mandant werden beibehalten.")
+else:
+    print("Bitte gib den Device-Token und die Tenant-ID aus den Drucker-Einstellungen ein.")
+    config["deviceToken"] = getpass.getpass("Device-Token (Eingabe verborgen): ").strip()
+    if not token_pattern.fullmatch(config["deviceToken"]):
+        raise SystemExit("Ungültiger Device-Token. Erwartet wird ein einv_-Token mit 64 Hex-Zeichen.")
+    with open("/dev/tty", "r+", encoding="utf-8") as terminal:
+        terminal.write("Tenant-ID: ")
+        terminal.flush()
+        config["tenantId"] = terminal.readline().strip()
+    if not tenant_pattern.fullmatch(config["tenantId"]):
+        raise SystemExit("Ungültige Tenant-ID.")
+config["apiUrl"] = config.get("apiUrl") or "https://app.einvoify.de"
+if not isinstance(config["apiUrl"], str) or not config["apiUrl"].startswith("https://"):
+    raise SystemExit("Die API-URL muss mit https:// beginnen.")
+config_dir = config_path.parent
+fd, temporary_path = tempfile.mkstemp(prefix=".config-", dir=config_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        json.dump(config, output, indent=2)
+        output.write("\n")
+    os.chmod(temporary_path, 0o600)
+    os.replace(temporary_path, config_path)
+finally:
+    if os.path.exists(temporary_path):
+        os.unlink(temporary_path)
+PY
 
 /usr/bin/curl --fail --silent --show-error "$DOWNLOAD_BASE/einvoify-backend" --output "$TMP_DIR/einvoify"
 /usr/bin/curl --fail --silent --show-error "$DOWNLOAD_BASE/einvoify.ppd" --output "$TMP_DIR/einvoify.ppd"
@@ -91,6 +144,4 @@ cat <<EOF
 
 EInvoify printer installed.
 Configuration: $CONFIG_FILE
-Paste the Device-Token and Tenant-ID from EInvoify → Settings → Printer Tokens into the configuration file.
 EOF
-if [[ -t 1 ]]; then /usr/bin/open -a TextEdit "$CONFIG_FILE" || true; fi

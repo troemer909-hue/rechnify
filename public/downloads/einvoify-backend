@@ -1,92 +1,181 @@
-#!/bin/bash
-# CUPS backend: forward PDF jobs to the EInvoify tenant upload API.
-set -u
+#!/usr/bin/python3
+"""Dependency-free CUPS backend for submitting EInvoify PDF print jobs."""
 
-MAX_BYTES=$((25 * 1024 * 1024))
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
 
-notify() {
-  local message="$1"
-  local username="${2:-}"
-  local uid
-  uid=$(/usr/bin/id -u "$username" 2>/dev/null) || return 0
-  /bin/launchctl asuser "$uid" /usr/bin/osascript -e "display notification \"$message\" with title \"EInvoify\"" >/dev/null 2>&1 || true
-}
+MAX_BYTES = 25 * 1024 * 1024
+MAX_ATTEMPTS = 3
+RETRY_DELAYS = (1, 5)
+TOKEN_PATTERN = re.compile(r"^einv_[a-fA-F0-9]{64}$")
+TENANT_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
 
-fail() {
-  local message="$1"
-  local retry="${2:-false}"
-  printf 'ERROR: %s\n' "$message" >&2
-  notify "Druckjob konnte nicht eingereicht werden" "${CUPS_USER:-}"
-  if [ "$retry" = true ]; then
-    exit 5 # CUPS_BACKEND_RETRY
-  fi
-  exit 1 # CUPS_BACKEND_FAILED
-}
 
-# CUPS discovery mode.
-if [ "$#" -eq 0 ]; then
-  printf 'network einvoify:// "Unknown" "EInvoify – Rechnung einreichen"\n'
-  exit 0
-fi
-if [ "$#" -lt 5 ]; then
-  fail "Invalid CUPS backend arguments."
-fi
+class BackendError(Exception):
+    pass
 
-CUPS_USER="$2"
-JOB_FILE="${6:-}"
-CONFIG_PATH="${EINVOIFY_CONFIG:-}"
-if [ -z "$CONFIG_PATH" ]; then
-  USER_HOME=$(/usr/bin/dscacheutil -q user -a name "$CUPS_USER" 2>/dev/null | /usr/bin/awk -F': ' '/^dir: / { print $2; exit }')
-  [ -n "$USER_HOME" ] || fail "Could not find the home directory for the print job owner."
-  CONFIG_PATH="$USER_HOME/.config/einvoify/config.json"
-fi
-[ -r "$CONFIG_PATH" ] || fail "Cannot read EInvoify configuration at $CONFIG_PATH."
 
-API_URL=$(/usr/bin/plutil -extract apiUrl raw -o - "$CONFIG_PATH" 2>/dev/null) || fail "Configuration is not valid JSON or apiUrl is missing."
-DEVICE_TOKEN=$(/usr/bin/plutil -extract deviceToken raw -o - "$CONFIG_PATH" 2>/dev/null) || fail "Device-Token is missing from the configuration."
-TENANT_ID=$(/usr/bin/plutil -extract tenantId raw -o - "$CONFIG_PATH" 2>/dev/null) || fail "Tenant-ID is missing from the configuration."
-[[ "$API_URL" == https://* ]] || fail "apiUrl must use HTTPS."
-[[ "$DEVICE_TOKEN" =~ ^einv_[a-fA-F0-9]{64}$ ]] || fail "Add a valid Device-Token to the EInvoify printer configuration."
-[[ "$TENANT_ID" =~ ^[a-zA-Z0-9_-]{1,128}$ ]] || fail "Add a valid Tenant-ID to the EInvoify printer configuration."
+class TransientError(BackendError):
+    pass
 
-TMP_DIR=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/einvoify.XXXXXX") || fail "Could not create a temporary directory."
-trap '/bin/rm -rf "$TMP_DIR"' EXIT
-PDF_FILE="$TMP_DIR/job.pdf"
-RESPONSE_FILE="$TMP_DIR/response.json"
-HTTP_STATUS_FILE="$TMP_DIR/http-status"
-HEADERS_FILE="$TMP_DIR/headers"
-if [ -n "$JOB_FILE" ] && [ "$JOB_FILE" != "-" ]; then
-  /bin/cat "$JOB_FILE" > "$PDF_FILE" || fail "Could not read the CUPS print job."
-else
-  /bin/cat > "$PDF_FILE" || fail "Could not read the CUPS print job."
-fi
-FILE_SIZE=$(/usr/bin/wc -c < "$PDF_FILE" | /usr/bin/tr -d '[:space:]')
-[ "$FILE_SIZE" -le "$MAX_BYTES" ] || fail "Print job exceeds the 25 MB limit."
-/usr/bin/head -c 5 "$PDF_FILE" | /usr/bin/grep -q '^%PDF-' || fail "The print job is not a PDF. Choose a PDF-capable printer driver."
 
-# Keep the bearer token out of curl's process arguments.
-(umask 077; /usr/bin/printf 'Authorization: Bearer %s\n' "$DEVICE_TOKEN" > "$HEADERS_FILE")
-/usr/bin/curl --silent --show-error --fail --retry 2 --retry-connrefused --retry-delay 1 --max-time 60 \
-  --header "@$HEADERS_FILE" \
-  --form "tenantId=$TENANT_ID" \
-  --form 'type=new' \
-  --form "file=@$PDF_FILE;filename=print.pdf;type=application/pdf" \
-  --output "$RESPONSE_FILE" \
-  --write-out '%{http_code}' > "$HTTP_STATUS_FILE" \
-  "${API_URL%/}/api/upload"
-CURL_STATUS=$?
-HTTP_STATUS=$(/bin/cat "$HTTP_STATUS_FILE" 2>/dev/null || true)
-if [ "$CURL_STATUS" -ne 0 ]; then
-  case "$HTTP_STATUS" in
-    4[0-9][0-9])
-      case "$HTTP_STATUS" in
-        408|429) fail "Temporary EInvoify error (HTTP $HTTP_STATUS)." true ;;
-        *) fail "EInvoify rejected the upload (HTTP $HTTP_STATUS). Check the Device-Token and Tenant-ID." ;;
-      esac
-      ;;
-    *) fail "EInvoify could not be reached; CUPS will retry temporary failures." true ;;
-  esac
-fi
-/usr/bin/grep -Eq '"invoiceId"[[:space:]]*:[[:space:]]*"[^"]+"' "$RESPONSE_FILE" || fail "EInvoify did not confirm the uploaded invoice."
-notify "Rechnung wurde eingereicht" "$CUPS_USER"
-exit 0
+def log(message):
+    print("EInvoify: " + message, file=sys.stderr, flush=True)
+
+
+def notify(message, username=""):
+    """Show a notification in the print owner's macOS login session."""
+    try:
+        uid = pwd.getpwnam(username).pw_uid if username else os.getuid()
+        escaped = message.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+        script = f'display notification "{escaped}" with title "EInvoify"'
+        command = ["/usr/bin/osascript", "-e", script]
+        if uid != os.getuid() and os.geteuid() == 0:
+            command = ["/bin/launchctl", "asuser", str(uid)] + command
+        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False, timeout=10)
+    except (KeyError, OSError, subprocess.SubprocessError):
+        pass
+
+
+def fail(message, username=""):
+    log(message)
+    notify("Druckjob konnte nicht eingereicht werden", username)
+    return 1  # CUPS_BACKEND_FAILED
+
+
+def discovery():
+    print('network einvoify:// "EInvoify" "EInvoify – Rechnung einreichen"')
+    return 0
+
+
+def load_config(username):
+    try:
+        home = Path(pwd.getpwnam(username).pw_dir) if username else Path.home()
+    except KeyError as error:
+        raise BackendError("Der Druckjob-Benutzer wurde auf diesem Mac nicht gefunden.") from error
+    config_path = home / ".config" / "einvoify" / "config.json"
+    try:
+        with config_path.open("r", encoding="utf-8") as config_file:
+            config = json.load(config_file)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise BackendError(f"Konfiguration unter {config_path} kann nicht gelesen werden: {error}") from error
+    if not isinstance(config, dict):
+        raise BackendError("Konfiguration muss ein JSON-Objekt sein.")
+    api_url = config.get("apiUrl")
+    token = config.get("deviceToken")
+    tenant_id = config.get("tenantId")
+    if not isinstance(api_url, str) or not api_url.startswith("https://"):
+        raise BackendError("apiUrl muss mit https:// beginnen.")
+    if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
+        raise BackendError("Bitte einen gültigen Device-Token in der Konfiguration hinterlegen.")
+    if not isinstance(tenant_id, str) or not TENANT_PATTERN.fullmatch(tenant_id):
+        raise BackendError("Bitte eine gültige Tenant-ID in der Konfiguration hinterlegen.")
+    return api_url.rstrip("/"), token, tenant_id
+
+
+def read_document(filename):
+    try:
+        if filename and filename != "-":
+            with open(filename, "rb") as document_file:
+                document = document_file.read(MAX_BYTES + 1)
+        else:
+            document = sys.stdin.buffer.read(MAX_BYTES + 1)
+    except OSError as error:
+        raise BackendError(f"Druckdatei kann nicht gelesen werden: {error}") from error
+    if not document:
+        raise BackendError("Der Druckjob enthält kein Dokument.")
+    if len(document) > MAX_BYTES:
+        raise BackendError("Der Druckjob überschreitet die Grenze von 25 MB.")
+    if not document.startswith(b"%PDF-"):
+        raise BackendError("Der Druckjob ist keine PDF-Datei.")
+    return document
+
+
+def multipart_body(document, tenant_id):
+    boundary = "----EInvoify" + uuid.uuid4().hex
+    pieces = [
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"tenantId\"\r\n\r\n{tenant_id}\r\n".encode(),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\nnew\r\n".encode(),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"print.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".encode(),
+        document,
+        f"\r\n--{boundary}--\r\n".encode(),
+    ]
+    return boundary, b"".join(pieces)
+
+
+def upload(api_url, token, tenant_id, document):
+    boundary, body = multipart_body(document, tenant_id)
+    request = urllib.request.Request(
+        api_url + "/api/upload",
+        data=body,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "Content-Length": str(len(body)),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            status = response.status
+            response_body = response.read(1024 * 1024)
+    except urllib.error.HTTPError as error:
+        status = error.code
+        response_body = error.read(64 * 1024)
+        if status in (408, 429) or status >= 500:
+            raise TransientError(f"Vorübergehender Serverfehler (HTTP {status}).") from error
+        detail = response_body.decode("utf-8", errors="replace")[:300]
+        raise BackendError(f"EInvoify hat den Upload abgelehnt (HTTP {status}): {detail}") from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise TransientError(f"EInvoify ist vorübergehend nicht erreichbar: {error}") from error
+    if not 200 <= status < 300:
+        raise BackendError(f"Upload fehlgeschlagen (HTTP {status}).")
+    try:
+        result = json.loads(response_body.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise BackendError("EInvoify hat keine gültige Bestätigung zurückgegeben.") from error
+    if not isinstance(result, dict) or not isinstance(result.get("invoiceId"), str) or not result["invoiceId"]:
+        raise BackendError("EInvoify hat den Upload nicht mit einer Rechnungs-ID bestätigt.")
+
+
+def run_job():
+    if len(sys.argv) == 1:
+        return discovery()
+    if len(sys.argv) < 6:
+        return fail("Ungültige CUPS-Backend-Argumente.")
+    username = sys.argv[2]
+    try:
+        api_url, token, tenant_id = load_config(username)
+        document = read_document(sys.argv[6] if len(sys.argv) > 6 else "")
+    except BackendError as error:
+        return fail(str(error), username)
+
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            upload(api_url, token, tenant_id, document)
+            notify("Rechnung wurde eingereicht", username)
+            return 0  # CUPS_BACKEND_OK
+        except BackendError as error:
+            log(f"Versuch {attempt + 1} von {MAX_ATTEMPTS}: {error}")
+            if not isinstance(error, TransientError) or attempt + 1 == MAX_ATTEMPTS:
+                notify("Druckjob konnte nicht eingereicht werden", username)
+                return 1  # CUPS_BACKEND_FAILED after at most three attempts
+            time.sleep(RETRY_DELAYS[attempt])
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(run_job())
+    except KeyboardInterrupt:
+        sys.exit(1)
