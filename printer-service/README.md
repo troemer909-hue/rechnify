@@ -1,21 +1,14 @@
-# EInvoify Windows IPP-Druckdienst
+# EInvoify Druckdienste
 
-Der Dienst stellt unter `http://localhost:63100/printers/einvoify` einen lokalen IPP-Drucker bereit. Er nimmt PDF-Druckjobs entgegen, speichert sie lokal bis zum Upload und sendet sie an `POST /api/upload` mit dem tenantgebundenen Device-Token. Temporäre Netzwerkfehler werden höchstens dreimal wiederholt. Nach erfolgreicher Übermittlung oder endgültigem Fehler wird eine Windows-Benachrichtigung angezeigt.
+## Windows
 
-## Voraussetzungen
+Der Windows-Dienst ist ein eigenständiges Go-Programm. Er benötigt weder Node.js noch npm und stellt unter `http://localhost:63100/printers/einvoify` einen lokalen IPP-Drucker bereit. Unterstützt werden Print-Job, Create-Job, Send-Document, Cancel-Job, Get-Printer-Attributes, Validate-Job und Get-Job-Attributes. PDF-Druckjobs werden lokal zwischengespeichert und an `POST /api/upload` übertragen. Temporäre Netzwerkfehler werden bis zu drei Mal wiederholt.
 
-- Windows 10 oder 11 mit Microsoft IPP Class Driver
-- Node.js 20 oder neuer
-- PowerShell als Administrator für die Drucker- und Dienstinstallation
-- ein Device-Token und die Tenant-ID aus **Rechnify → Einstellungen → Drucker-Tokens**
+Voraussetzungen: Windows 10 oder 11, Administratorrechte zur Installation, ein Device-Token und die Tenant-ID aus **Rechnify → Einstellungen → Drucker-Tokens**.
 
-## Installation
+### Installation
 
-1. Kopiere `printer-service` auf den Windows-PC und öffne PowerShell im Ordner.
-2. Führe `npm install` aus.
-3. Als normaler Windows-Benutzer `scripts\configure.ps1` starten. Trage in `%APPDATA%\EInvoify\config.json` API-URL, Device-Token und Tenant-ID ein. Der Token wird für den Windows-Dienst an genau diesen APPDATA-Pfad gebunden.
-4. Installiere den Dienst in einer PowerShell **als Administrator** mit `npm run service:install`. Der Windows-Dienst startet automatisch und verwendet die Konfiguration des Benutzers, der die Installation ausführt.
-5. Registriere den Drucker in einer PowerShell **als Administrator** mit `scripts\install-printer.ps1`.
+Lade `EInvoify-Printer-Setup.exe` aus dem GitHub-Release herunter und starte es. Der Installer öffnet `%APPDATA%\EInvoify\config.json`; trage dort API-URL, Device-Token und Tenant-ID ein und speichere die Datei. Danach installiert der Installer den automatisch startenden Windows-Dienst und registriert den IPP-Drucker.
 
 Die Konfiguration sieht so aus:
 
@@ -24,34 +17,23 @@ Die Konfiguration sieht so aus:
   "apiUrl": "https://app.einvoify.de",
   "deviceToken": "einv_…",
   "tenantId": "…",
-  "port": 63100,
+  "port": 63100
 }
 ```
 
-Der Drucker meldet `application/pdf` als unterstütztes Format. Der Dienst akzeptiert maximal 25 MB je Druckjob.
+Das Binary liegt im Installationsordner als `einvoify-printer.exe`. Es unterstützt außerdem `--install --config <Pfad>` und `--uninstall`; ohne Optionen läuft es im Vordergrund. Für eine stille Installation (`/S`) muss die gültige Konfiguration vorab angelegt sein.
 
-## Deinstallation
+Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Status-Metadaten bleiben für IPP-Jobabfragen erhalten. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
 
-In einer PowerShell als Administrator:
+### Windows-Build
+
+Auf Windows mit Go 1.27.4 und NSIS:
 
 ```powershell
-scripts\uninstall-printer.ps1
-npm run service:uninstall
+.\printer-service\windows\build.ps1 -Version 1.0.0
 ```
 
-Die lokale Warteschlange liegt in `%APPDATA%\EInvoify\spool`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Status-Metadaten bleiben für IPP-Jobabfragen erhalten.
-
-## Protokoll und Sicherheit
-
-Der HTTP-Listener ist ausschließlich an `127.0.0.1` gebunden. Der Dienst überträgt den Device-Token nur im HTTPS-Authorization-Header an Rechnify. Er speichert den Token lokal in der Benutzerkonfiguration; widerrufe ihn in den Rechnify-Einstellungen, wenn der PC nicht mehr verwendet wird. Gerätetokens sind an den Mandanten gebunden und werden nicht an Benutzer-Sitzungen gekoppelt.
-
-## Windows Installer
-
-Der NSIS-Installer wird durch das Windows-Buildskript und den GitHub-Release-Workflow erstellt. Er bündelt Node.js, registriert `EInvoify Printer Service` als `LocalService`, richtet den lokalen IPP-Drucker ein und öffnet anschließend die Konfiguration. Konfiguration und lokale Warteschlange bleiben bei der Deinstallation erhalten. NSIS unterstützt die stille Installation mit `/S`, sofern die Konfiguration bereits mit einem gültigen Token und einer Tenant-ID vorbereitet wurde.
-
-Für einen signierten Installer muss das Release mit einem Code-Signing-Zertifikat gebaut werden. Ohne Zertifikat kann Windows SmartScreen den üblichen Warnhinweis anzeigen.
-
-Ein versionierter Tag `printer-v*` startet den Windows-Build und veröffentlicht das Setup als GitHub-Release-Asset. Für Authenticode-Signierung müssen die Repository-Secrets `WINDOWS_SIGNING_CERTIFICATE_BASE64` und `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` gesetzt sein; ohne diese Secrets wird das Setup unsigniert veröffentlicht.
+Das Skript baut ein statisch gelinktes amd64-Binary und den NSIS-Installer. Die GitHub-Action veröffentlicht den Installer bei einem Tag `printer-v*`. Für Authenticode-Signierung können die Repository-Secrets `WINDOWS_SIGNING_CERTIFICATE_BASE64` und `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` gesetzt werden.
 
 ## macOS CUPS-Backend
 

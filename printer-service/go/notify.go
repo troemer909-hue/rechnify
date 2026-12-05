@@ -1,0 +1,34 @@
+package main
+
+import (
+	"fmt"
+	"html"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+)
+
+func notify(title, message string) {
+	title = html.EscapeString(strings.ReplaceAll(title, "\n", " "))
+	message = html.EscapeString(strings.ReplaceAll(message, "\n", " "))
+	toastXML := fmt.Sprintf(`<toast><visual><binding template="ToastGeneric"><text>%s</text><text>%s</text></binding></visual></toast>`, title, message)
+	script := fmt.Sprintf(`$ErrorActionPreference='Stop';[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;[Windows.UI.Notifications.ToastNotification,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]|Out-Null;$x=New-Object Windows.Data.Xml.Dom.XmlDocument;$x.LoadXml('%s');[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('EInvoify').Show((New-Object Windows.UI.Notifications.ToastNotification $x))`, strings.ReplaceAll(toastXML, "'", "''"))
+	file, err := os.CreateTemp(os.TempDir(), "einvoify-notify-*.ps1")
+	if err != nil {
+		return
+	}
+	path := file.Name()
+	defer os.Remove(path)
+	if _, err := file.WriteString(script); err != nil {
+		file.Close()
+		return
+	}
+	if err := file.Close(); err != nil {
+		return
+	}
+	command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", path)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := command.Run(); err != nil { /* Notifications must not interrupt print delivery. */
+	}
+}
