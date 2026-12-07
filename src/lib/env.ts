@@ -7,12 +7,9 @@ const envSchema = z.object({
   // Auth
   AUTH_SECRET: z.string().min(32),
 
-  // S3-compatible storage
-  S3_BUCKET: z.string().min(1),
-  S3_ENDPOINT: z.string().url(),
-  S3_REGION: z.string().default("auto"),
-  S3_ACCESS_KEY_ID: z.string().min(1),
-  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  // Local filesystem storage
+  STORAGE_PATH: z.string().default("/var/invoices"),
+  STORAGE_QUOTA_BYTES: z.coerce.number().int().positive().default(500 * 1024 * 1024),
 
   // Anthropic / Claude
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-"),

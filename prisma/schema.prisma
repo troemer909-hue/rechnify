@@ -29,12 +29,12 @@ model Tenant {
   vatId            String?
   retentionDays    Int                @default(30)
   bizzifyAccountUuid String?          @unique
+  storageUsedBytes   BigInt            @default(0)
   credits           InvoiceCredit[]
   payments          Payment[]
   createdAt        DateTime           @default(now())
   memberships      TenantMembership[]
   invoices         Invoice[]
-  deviceTokens     DeviceToken[]
   subscription     Subscription?
   activeSessions   Session[]
 }
@@ -152,18 +152,4 @@ model Session {
   @@index([userId])
   @@index([activeTenantId])
   @@index([expiresAt])
-}
-
-model DeviceToken {
-  id          String    @id @default(cuid())
-  tenantId    String
-  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdById String
-  label       String
-  tokenHash   String    @unique
-  lastUsedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  revokedAt   DateTime?
-
-  @@index([tenantId, revokedAt, createdAt])
 }

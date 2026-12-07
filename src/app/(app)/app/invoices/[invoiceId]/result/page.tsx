@@ -25,7 +25,6 @@ export default async function InvoiceResultPage({
     },
     select: {
       status: true,
-      confirmedData: true,
       zugferdFileKey: true,
       reportFileKey: true,
       extractedData: true,
@@ -37,7 +36,8 @@ export default async function InvoiceResultPage({
   const data = asObject(invoice.extractedData);
   const validation = asObject(invoice.validationResult);
   const validationErrors = Array.isArray(validation.errors) ? validation.errors : [];
-  const profile = typeof validation.profile === "string" ? validation.profile : typeof validation.profileId === "string" ? validation.profileId : "Unbekannt";
+  const pdfUrl = invoice.zugferdFileKey ? `/api/invoices/${invoiceId}/download?file=zugferd` : null;
+  const reportUrl = invoice.reportFileKey ? `/api/invoices/${invoiceId}/download?file=report` : null;
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
@@ -46,12 +46,6 @@ export default async function InvoiceResultPage({
         {invoice.status === "DONE" ? "E-Rechnung ist bereit" : invoice.status === "FAILED" ? "Erstellung fehlgeschlagen" : "Wird erstellt…"}
       </h1>
       {invoice.status === "GENERATING" && <GenerationStatus invoiceId={invoiceId} status={invoice.status} />}
-      {(invoice.status === "DONE" || invoice.status === "FAILED") && (
-        <section className={`mt-6 rounded-lg border p-5 text-sm ${invoice.status === "DONE" ? "bg-card" : "border-red-300 bg-red-50 text-red-950"}`}>
-          <p className="font-semibold">Validierung: {validation.valid === true ? "Bestanden" : "Fehlgeschlagen"}</p>
-          <p className="mt-1 text-muted-foreground">Mustang-Profil: {profile} · Fehler: {validationErrors.length}</p>
-        </section>
-      )}
       {invoice.status === "FAILED" && (
         <section role="alert" className="mt-6 rounded-lg border border-red-300 bg-red-50 p-5 text-sm text-red-950">
           <p className="font-semibold">Die Datei konnte nicht erfolgreich erstellt oder validiert werden.</p>
@@ -68,9 +62,9 @@ export default async function InvoiceResultPage({
       )}
       {invoice.status === "DONE" && (
         <section className="mt-6 space-y-3 rounded-lg border bg-card p-5">
-          {invoice.zugferdFileKey && <a href={`/api/invoices/${encodeURIComponent(invoiceId)}/download?file=zugferd`} className="block rounded-md bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground">ZUGFeRD-Datei herunterladen</a>}
-          {invoice.reportFileKey && <a href={`/api/invoices/${encodeURIComponent(invoiceId)}/download?file=report`} className="block rounded-md border px-4 py-3 text-center text-sm font-semibold hover:bg-muted">Prüfbericht herunterladen</a>}
-          {invoice.zugferdFileKey && invoice.reportFileKey && <a href={`/api/invoices/${encodeURIComponent(invoiceId)}/download?file=both`} className="block rounded-md border px-4 py-3 text-center text-sm font-semibold hover:bg-muted">Beide herunterladen (ZIP)</a>}
+          <p className="text-sm text-muted-foreground">Die Validierung wurde erfolgreich abgeschlossen.</p>
+          {pdfUrl && <a href={pdfUrl} download className="block rounded-md bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground">ZUGFeRD-Rechnung herunterladen</a>}
+          {reportUrl && <a href={reportUrl} download className="block rounded-md border px-4 py-3 text-center text-sm font-semibold hover:bg-muted">Prüfbericht herunterladen</a>}
         </section>
       )}
       <a href="/app" className="mt-8 inline-flex rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">Zur Übersicht</a>
