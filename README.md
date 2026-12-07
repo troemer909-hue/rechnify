@@ -49,3 +49,8 @@ docker run --env-file .env rechnify pnpm worker
 ```
 
 Das Billing wird über Bizzify abgewickelt. Hinterlege `BIZZIFY_BASE_URL`, `BIZZIFY_APP_KEY` und `BIZZIFY_INBOUND_SECRET` in der Laufzeitumgebung und konfiguriere im Bizzify-Katalog die Artikel `RN-INVOICE-SINGLE`, `RN-PACK-20`, `RN-PACK-50` sowie den Tarif `rechnify-monatspauschale`. Bizzify-Webhooks müssen auf `/api/webhooks/bizzify` mit dem `X-Bizzify-Signature`-Header zeigen. Nach dem Schema-Update ist `pnpm db:push` auszuführen.
+
+
+## Windows-IPP-Druckdienst
+
+Der optionale lokale Windows-Druckdienst liegt unter [`printer-service/`](printer-service/README.md). Er registriert einen IPP-Drucker auf `localhost:63100`, authentifiziert Uploads mit einem Device-Token und legt Jobs bei vorübergehenden Netzwerkfehlern in eine lokale Retry-Warteschlange.
