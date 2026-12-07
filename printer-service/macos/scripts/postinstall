@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+
+LIB_DIR="/usr/local/lib/einvoify"
+PPD_FILE="$LIB_DIR/einvoify.ppd"
+CUPS_FILES_CONF="/etc/cups/cups-files.conf"
+LOCAL_SERVER_BIN="/usr/local/lib/cups/einvoify-serverbin"
+TMP_CUPS_CONF=$(/usr/bin/mktemp /tmp/einvoify-cups-files.XXXXXX)
+trap '/bin/rm -f "$TMP_CUPS_CONF"' EXIT
+
+/usr/sbin/chown -R root:wheel "$LIB_DIR"
+/bin/chmod 755 "$LIB_DIR/einvoify"
+/bin/chmod 644 "$PPD_FILE"
+
+BACKEND_DIR="/usr/lib/cups/backend"
+if ! /usr/bin/install -o root -g wheel -m 0700 "$LIB_DIR/einvoify" "$BACKEND_DIR/einvoify" 2>/dev/null; then
+  SERVER_BIN=$(/usr/bin/awk '/^[[:space:]]*ServerBin[[:space:]]+/ { $1=""; sub(/^ /, ""); print; exit }' "$CUPS_FILES_CONF" 2>/dev/null || true)
+  if [[ -z "$SERVER_BIN" ]]; then
+    if [[ -d /usr/libexec/cups/backend ]]; then SERVER_BIN=/usr/libexec/cups; else SERVER_BIN=/usr/lib/cups; fi
+  fi
+  if [[ ! -d "$SERVER_BIN/backend" ]]; then
+    echo "Could not find the active CUPS backend directory under $SERVER_BIN." >&2
+    exit 1
+  fi
+  /bin/mkdir -p "$LOCAL_SERVER_BIN/backend"
+  for entry in "$SERVER_BIN"/*; do
+    [[ -e "$entry" ]] || continue
+    name=$(/usr/bin/basename "$entry")
+    if [[ "$name" == backend ]]; then
+      for builtin in "$entry"/*; do
+        [[ -e "$builtin" ]] || continue
+        builtin_name=$(/usr/bin/basename "$builtin")
+        [[ "$builtin_name" == einvoify ]] && continue
+        /bin/ln -s "$builtin" "$LOCAL_SERVER_BIN/backend/$builtin_name" 2>/dev/null || [[ -e "$LOCAL_SERVER_BIN/backend/$builtin_name" || -L "$LOCAL_SERVER_BIN/backend/$builtin_name" ]]
+      done
+    elif [[ ! -e "$LOCAL_SERVER_BIN/$name" ]]; then
+      /bin/ln -s "$entry" "$LOCAL_SERVER_BIN/$name"
+    fi
+  done
+  /usr/bin/install -o root -g wheel -m 0700 "$LIB_DIR/einvoify" "$LOCAL_SERVER_BIN/backend/einvoify"
+  /usr/bin/touch "$LOCAL_SERVER_BIN/.einvoify-managed"
+  if [[ ! -e "$CUPS_FILES_CONF.einvoify-backup" ]]; then
+    /bin/cp -p "$CUPS_FILES_CONF" "$CUPS_FILES_CONF.einvoify-backup"
+  fi
+  /usr/bin/awk -v server_bin="$LOCAL_SERVER_BIN" '
+    /^[[:space:]]*ServerBin[[:space:]]+/ { print "ServerBin " server_bin; found=1; next }
+    { print }
+    END { if (!found) print "ServerBin " server_bin }
+  ' "$CUPS_FILES_CONF" > "$TMP_CUPS_CONF"
+  /usr/bin/install -o root -g wheel -m 0644 "$TMP_CUPS_CONF" "$CUPS_FILES_CONF"
+  /bin/rm -f "$TMP_CUPS_CONF"
+  if ! /bin/launchctl kickstart -k system/org.cups.cupsd 2>/dev/null; then
+    /bin/launchctl kickstart -k system/com.apple.cups.cupsd
+  fi
+  BACKEND_DIR="$LOCAL_SERVER_BIN/backend"
+fi
+
+/usr/sbin/lpadmin -p EInvoify -E -v "einvoify://" -P "$PPD_FILE" \
+  -D "EInvoify – Rechnung einreichen" -L "Dieser Mac"
+/usr/sbin/lpstat -p EInvoify || true
+exit 0
