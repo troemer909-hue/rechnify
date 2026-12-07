@@ -17,7 +17,7 @@ export default async function ProtectedLayout({
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const [memberships, user, tenant, storageAggregate] = await Promise.all([
+  const [memberships, user, tenant] = await Promise.all([
     db.tenantMembership.findMany({
       where: { userId: session.userId },
       orderBy: { invitedAt: "asc" },
@@ -32,6 +32,7 @@ export default async function ProtectedLayout({
           where: { id: session.activeTenantId },
           select: {
             retentionDays: true,
+            storageUsedBytes: true,
             subscription: { select: { status: true, currentPeriodEnd: true } },
             _count: {
               select: {
@@ -41,12 +42,6 @@ export default async function ProtectedLayout({
               },
             },
           },
-        })
-      : Promise.resolve(null),
-    session.activeTenantId
-      ? db.invoice.aggregate({
-          where: { tenantId: session.activeTenantId, deletedAt: null },
-          _sum: { originalFileSizeBytes: true },
         })
       : Promise.resolve(null),
   ]);
@@ -72,7 +67,7 @@ export default async function ProtectedLayout({
   const storageLimitMb = activeSubscription
     ? env.SUBSCRIPTION_STORAGE_LIMIT_MB
     : env.FREE_STORAGE_LIMIT_MB;
-  const storageUsedBytes = storageAggregate?._sum?.originalFileSizeBytes ?? 0;
+  const storageUsedBytes = Number(tenant?.storageUsedBytes ?? 0);
   const storageUsedMb = storageUsedBytes / (1024 * 1024);
   const storagePercent = Math.min(100, Math.round((storageUsedMb / storageLimitMb) * 100));
   function formatMb(mb: number): string {
