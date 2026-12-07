@@ -103,7 +103,7 @@ func parseIPP(data []byte) (ippRequest, error) {
 			return request, nil
 		}
 		if tag < 0x10 {
-			if tag == 0 || tag > 0x0f {
+			if tag == 0 {
 				return request, errors.New("invalid IPP group delimiter")
 			}
 			request.groups = append(request.groups, ippGroup{tag: tag})
