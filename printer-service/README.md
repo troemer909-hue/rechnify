@@ -23,7 +23,7 @@ Die Konfiguration sieht so aus:
 
 Das Binary liegt im Installationsordner als `einvoify-printer.exe`. Es unterstützt außerdem `--install --config <Pfad>` und `--uninstall`; ohne Optionen läuft es im Vordergrund. Für eine stille Installation (`/S`) muss die gültige Konfiguration vorab angelegt sein.
 
-Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Job-Metadaten bleiben 24 Stunden für IPP-Jobabfragen erhalten. Danach werden abgeschlossene, fehlgeschlagene, abgebrochene und unvollständige Jobs aus Spool und Arbeitsspeicher entfernt. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
+Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Status-Metadaten bleiben für IPP-Jobabfragen erhalten. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
 
 ### Windows-Build
 
@@ -37,10 +37,10 @@ Das Skript baut ein statisch gelinktes amd64-Binary und den NSIS-Installer. Die 
 
 ## macOS CUPS-Backend
 
-Für macOS 13+ installierst du das CUPS-Backend im Terminal mit:
+Für macOS 12.3+ installierst du das Python-3-CUPS-Backend im Terminal mit:
 
 ```bash
 curl -fsSL https://app.einvoify.de/downloads/install-printer-mac.sh | bash
 ```
 
-Der Installer registriert den PDF-Drucker und öffnet anschließend `~/.config/einvoify/config.json`. Trage Device-Token und Tenant-ID aus den Drucker-Einstellungen ein. Zur Deinstallation führe `curl -fsSL https://app.einvoify.de/downloads/uninstall-printer-mac.sh | bash` aus; Konfiguration und Druckwarteschlange bleiben erhalten.
+Der Installer fragt Device-Token und Tenant-ID bei der ersten Einrichtung ab und schreibt sie geschützt nach `~/.config/einvoify/config.json`; bei Updates bleiben vorhandene gültige Daten erhalten. Das Backend nutzt nur `/usr/bin/python3` und dessen Standardbibliothek, ohne Go, Homebrew oder zusätzliche Laufzeiten. Es wiederholt vorübergehende Upload-Fehler höchstens drei Mal mit 1- und 5-Sekunden-Backoff. Zur Deinstallation führe `curl -fsSL https://app.einvoify.de/downloads/uninstall-printer-mac.sh | bash` aus; Konfiguration und Druckwarteschlange bleiben erhalten.
