@@ -7,6 +7,7 @@ import { PrinterSetup } from "@/components/printer-setup";
 export default async function PrinterPage() {
   const session = await getSession();
   if (!session) redirect("/login");
+  if (!session.activeTenantId) redirect("/app");
 
   const membership = await db.tenantMembership.findUnique({
     where: { userId_tenantId: { userId: session.userId, tenantId: session.activeTenantId } },
