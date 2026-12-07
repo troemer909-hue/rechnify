@@ -5,7 +5,7 @@ import type PgBoss from "pg-boss";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getQueue } from "@/lib/queue";
-import { downloadBuffer } from "@/lib/s3";
+import { downloadBuffer } from "@/lib/storage";
 
 const jobDataSchema = z.object({
   invoiceId: z.string().min(1),

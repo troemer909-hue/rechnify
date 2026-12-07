@@ -103,7 +103,7 @@ func parseIPP(data []byte) (ippRequest, error) {
 			return request, nil
 		}
 		if tag < 0x10 {
-			if tag == 0 || tag > 0x0f {
+			if tag == 0 {
 				return request, errors.New("invalid IPP group delimiter")
 			}
 			request.groups = append(request.groups, ippGroup{tag: tag})
@@ -118,7 +118,11 @@ func parseIPP(data []byte) (ippRequest, error) {
 			if r.offset+4 > len(data) {
 				return request, errors.New("truncated extended value tag")
 			}
-			valueTag = byte(binary.BigEndian.Uint32(data[r.offset+3 : r.offset+4]))
+			extendedTag := binary.BigEndian.Uint32(data[r.offset : r.offset+4])
+			if extendedTag > 0xff {
+				return request, fmt.Errorf("unsupported extended IPP value tag %#x", extendedTag)
+			}
+			valueTag = byte(extendedTag)
 			r.offset += 4
 		}
 		nameLength, err := r.uint16()
@@ -160,11 +164,15 @@ func parseIPP(data []byte) (ippRequest, error) {
 }
 
 func skipIPPCollection(data []byte, offset int) (int, error) {
-	for depth := 0; depth < 32; depth++ {
+	return skipIPPCollectionAtDepth(data, offset, 0)
+}
+
+func skipIPPCollectionAtDepth(data []byte, offset, depth int) (int, error) {
+	if depth >= 32 {
+		return 0, errors.New("IPP collection nesting is too deep")
+	}
+	for offset < len(data) {
 		r := &ippReader{data: data, offset: offset}
-		if r.offset >= len(data) {
-			return 0, errors.New("unterminated IPP collection")
-		}
 		if data[r.offset] == 0x37 {
 			r.offset++
 			nameLen, err := r.uint16()
@@ -222,13 +230,13 @@ func skipIPPCollection(data []byte, offset int) (int, error) {
 		}
 		offset = r.offset
 		if valueTag == 0x34 {
-			offset, err = skipIPPCollection(data, offset)
+			offset, err = skipIPPCollectionAtDepth(data, offset, depth+1)
 			if err != nil {
 				return 0, err
 			}
 		}
 	}
-	return 0, errors.New("IPP collection nesting is too deep")
+	return 0, errors.New("unterminated IPP collection")
 }
 
 func (r ippRequest) values(groupTag byte, name string) []ippValue {
@@ -361,10 +369,10 @@ func ippDocumentFormat(request ippRequest) string {
 	return format
 }
 func ippErrorStatus(err error) uint16 {
-	if strings.Contains(err.Error(), "größer als 25 MB") {
+	if errors.Is(err, errPrintJobTooLarge) {
 		return ippStatusEntityTooLarge
 	}
-	if strings.Contains(err.Error(), "Nicht unterstütztes Druckformat") {
+	if errors.Is(err, errUnsupportedPrintFormat) {
 		return ippStatusFormatUnsupported
 	}
 	return ippStatusBadRequest
@@ -390,7 +398,7 @@ func (p *printer) printerIPPAttributes() []ippAttribute {
 		printerState = 4
 	}
 	ops := []uint32{uint32(ippOperationPrintJob), uint32(ippOperationValidateJob), uint32(ippOperationCreateJob), uint32(ippOperationSendDocument), uint32(ippOperationCancelJob), uint32(ippOperationGetJobAttributes), uint32(ippOperationGetPrinterAttributes)}
-	return []ippAttribute{stringAttr("printer-name", ippTagName, "EInvoify Rechnung einreichen"), stringAttr("printer-info", ippTagText, "Sendet Rechnungen an EInvoify"), stringAttr("printer-location", ippTagText, "Dieser Computer"), enumAttr("printer-state", printerState), stringAttr("printer-state-reasons", ippTagKeyword, "none"), boolAttr("printer-is-accepting-jobs", true), intAttr("queued-job-count", uint32(p.queue.Count())), stringAttr("uri-authentication-supported", ippTagKeyword, "none"), stringAttr("uri-security-supported", ippTagKeyword, "none"), stringAttr("printer-uri-supported", ippTagURI, fmt.Sprintf("ipp://localhost:%d/printers/einvoify", p.config.Port)), stringAttr("document-format-default", ippTagMIME, "application/pdf"), stringAttr("document-format-supported", ippTagMIME, "application/pdf"), uintSetAttr("operations-supported", ippTagEnum, ops), stringAttr("charset-configured", ippTagCharset, "utf-8"), stringAttr("charset-supported", ippTagCharset, "utf-8"), stringAttr("natural-language-configured", ippTagLanguage, "en-us"), stringAttr("generated-natural-language-supported", ippTagLanguage, "en-us"), stringSetAttr("ipp-versions-supported", ippTagKeyword, []string{"1.1", "2.0"}), stringAttr("media-supported", ippTagKeyword, "iso_a4_210x297mm"), boolAttr("multiple-document-jobs-supported", false)}
+	return []ippAttribute{stringAttr("printer-name", ippTagName, printerName), stringAttr("printer-info", ippTagText, "Sendet Rechnungen an EInvoify"), stringAttr("printer-location", ippTagText, "Dieser Computer"), enumAttr("printer-state", printerState), stringAttr("printer-state-reasons", ippTagKeyword, "none"), boolAttr("printer-is-accepting-jobs", true), intAttr("queued-job-count", uint32(p.queue.Count())), stringAttr("uri-authentication-supported", ippTagKeyword, "none"), stringAttr("uri-security-supported", ippTagKeyword, "none"), stringAttr("printer-uri-supported", ippTagURI, fmt.Sprintf("ipp://localhost:%d/printers/einvoify", p.config.Port)), stringAttr("document-format-default", ippTagMIME, "application/pdf"), stringAttr("document-format-supported", ippTagMIME, "application/pdf"), uintSetAttr("operations-supported", ippTagEnum, ops), stringAttr("charset-configured", ippTagCharset, "utf-8"), stringAttr("charset-supported", ippTagCharset, "utf-8"), stringAttr("natural-language-configured", ippTagLanguage, "en-us"), stringAttr("generated-natural-language-supported", ippTagLanguage, "en-us"), stringSetAttr("ipp-versions-supported", ippTagKeyword, []string{"1.1", "2.0"}), stringAttr("media-supported", ippTagKeyword, "iso_a4_210x297mm"), boolAttr("multiple-document-jobs-supported", false)}
 }
 func jobIPPAttributes(job Job, port int) []ippAttribute {
 	return []ippAttribute{intAttr("job-id", job.ID), stringAttr("job-uri", ippTagURI, fmt.Sprintf("ipp://localhost:%d/printers/einvoify/jobs/%d", port, job.ID)), enumAttr("job-state", uint32(job.IPPState)), stringAttr("job-state-reasons", ippTagKeyword, "none"), stringAttr("job-state-message", ippTagText, job.Message)}

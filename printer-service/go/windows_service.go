@@ -1,9 +1,13 @@
+//go:build windows
+
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os/exec"
 	"syscall"
 	"time"
@@ -27,7 +31,7 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 	for {
 		select {
 		case err := <-serveErrors:
-			if err != nil && err.Error() != "http: Server closed" {
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Printf("IPP server stopped: %v", err)
 				return false, 1
 			}

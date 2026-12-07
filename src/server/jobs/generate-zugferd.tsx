@@ -1,4 +1,3 @@
-import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { renderToBuffer } from "@react-pdf/renderer";
 import type PgBoss from "pg-boss";
 import { z } from "zod";
@@ -6,7 +5,7 @@ import { db } from "@/lib/db";
 import { checkSums } from "@/lib/invoice-validation";
 import { invoiceFormSchema } from "@/lib/invoice-form-schema";
 import type { InvoiceData } from "@/lib/types/invoice";
-import { S3_BUCKET, s3, downloadBuffer } from "@/lib/s3";
+import { downloadBuffer, uploadBuffer, incrementStorage } from "@/lib/storage";
 import { combineCiiPdf, convertDocxToPdf, validateZugferd, type ValidationResult } from "@/lib/mustang";
 import { generateCIIXml } from "@/server/zugferd/generate-xml";
 import { PruefberichtTemplate, type ReportField } from "@/server/zugferd/pruefbericht-template";
@@ -61,10 +60,6 @@ function makeReportFields(extracted: InvoiceData, confirmed: InvoiceData): Repor
   });
 }
 
-async function uploadBuffer(key: string, body: Uint8Array, contentType: string) {
-  await s3.send(new PutObjectCommand({ Bucket: S3_BUCKET, Key: key, Body: body, ContentType: contentType }));
-}
-
 async function setFailed(job: GenerateJob, message: string, validationResult?: ValidationResult) {
   const invoice = await db.invoice.findFirst({
     where: { id: job.invoiceId, tenantId: job.tenantId },
@@ -83,7 +78,6 @@ async function setFailed(job: GenerateJob, message: string, validationResult?: V
 async function processGeneration(job: GenerateJob) {
   let validationResult: ValidationResult | undefined;
   try {
-    if (!S3_BUCKET) throw new Error("S3 storage is not configured.");
     const invoice = await db.invoice.findFirst({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING", deletedAt: null },
       select: {
@@ -119,6 +113,7 @@ async function processGeneration(job: GenerateJob) {
     const generatedPdf = await combineCiiPdf(originalPdf, xml);
     const outputKey = `${job.tenantId}/${job.invoiceId}/zugferd.pdf`;
     await uploadBuffer(outputKey, generatedPdf, "application/pdf");
+    await incrementStorage(job.tenantId, generatedPdf.length);
     await db.invoice.updateMany({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING" },
       data: { zugferdFileKey: outputKey },
@@ -153,6 +148,7 @@ async function processGeneration(job: GenerateJob) {
     );
     const reportKey = `${job.tenantId}/${job.invoiceId}/pruefbericht.pdf`;
     await uploadBuffer(reportKey, reportBuffer, "application/pdf");
+    await incrementStorage(job.tenantId, reportBuffer.length);
     await db.invoice.updateMany({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING" },
       data: { reportFileKey: reportKey, status: "DONE" },

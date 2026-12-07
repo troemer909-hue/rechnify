@@ -12,6 +12,15 @@ type printer struct {
 	queue  *jobQueue
 }
 
+type Config struct {
+	APIURL      string `json:"apiUrl"`
+	DeviceToken string `json:"deviceToken"`
+	TenantID    string `json:"tenantId"`
+	Port        int    `json:"port"`
+}
+
+const printerName = "EInvoify – Rechnung einreichen"
+
 var deviceTokenPattern = regexp.MustCompile(`^einv_[a-fA-F0-9]{64}$`)
 
 func validDeviceToken(value string) bool { return deviceTokenPattern.MatchString(value) }

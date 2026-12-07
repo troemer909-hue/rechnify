@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { uploadInvoice } from "@/server/upload";
-import { authenticateDeviceCredential } from "@/lib/device-tokens";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -24,13 +23,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const formTenantId = formData.get("tenantId");
-  const tenantId = typeof formTenantId === "string" ? formTenantId : null;
-  const credential = await authenticateDeviceCredential(request.headers.get("authorization"), tenantId);
-  if (credential.kind === "invalid") {
-    return NextResponse.json({ error: "Device-Token ungültig oder widerrufen." }, { status: 401 });
-  }
-  const result = await uploadInvoice(formData, credential.kind === "valid" ? { tenantId: credential.tenantId } : undefined);
+  const result = await uploadInvoice(formData);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

@@ -1,10 +1,9 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import type PgBoss from "pg-boss";
 import mammoth from "mammoth";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { db } from "@/lib/db";
 import { getQueue } from "@/lib/queue";
-import { S3_BUCKET, s3 } from "@/lib/s3";
+import { downloadBuffer } from "@/lib/storage";
 
 const JOB_NAME = "extract-docx";
 
@@ -60,9 +59,7 @@ async function processDocx(job: ExtractDocxJob): Promise<void> {
       data: { status: "EXTRACTING" },
     });
 
-    const file = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: originalFileKey }));
-    if (!file.Body) throw new Error("The DOCX object has no body.");
-    const buffer = Buffer.from(await file.Body.transformToByteArray());
+    const buffer = await downloadBuffer(originalFileKey);
     const [textResult, htmlResult] = await Promise.all([
       mammoth.extractRawText({ buffer }),
       mammoth.convertToHtml({ buffer }),

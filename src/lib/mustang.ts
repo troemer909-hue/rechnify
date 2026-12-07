@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOMParser } from "@xmldom/xmldom";
-import { downloadBuffer } from "@/lib/s3";
+import { downloadBuffer } from "@/lib/storage";
 
 export type ValidationIssue = { id: string; message: string; location: string };
 export type ValidationWarning = { id: string; message: string };
