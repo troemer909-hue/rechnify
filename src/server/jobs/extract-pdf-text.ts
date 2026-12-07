@@ -1,7 +1,7 @@
 import type PgBoss from "pg-boss";
 import pdf from "pdf-parse";
 import { db } from "@/lib/db";
-import { downloadBuffer } from "@/lib/s3";
+import { downloadBuffer } from "@/lib/storage";
 
 type PdfTextJob = {
   invoiceId: string;

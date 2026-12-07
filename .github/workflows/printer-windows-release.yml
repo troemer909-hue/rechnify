@@ -42,11 +42,6 @@ jobs:
           } finally {
             Remove-Item $certificate -Force -ErrorAction SilentlyContinue
           }
-      - name: Upload single-file installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: einvoify-installer-windows
-          path: printer-service/windows/EInvoify-Printer-Setup.exe
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:

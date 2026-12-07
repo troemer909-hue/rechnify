@@ -1,11 +1,11 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { createReadStream } from "node:fs";
+import path from "node:path";
+import { PassThrough } from "node:stream";
 import { ZipArchive } from "archiver";
-import { PassThrough, Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/session";
-import { S3_BUCKET, s3 } from "@/lib/s3";
+import { STORAGE_PATH } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -17,22 +17,36 @@ function invoiceNumber(value: unknown): string {
   return "rechnung";
 }
 
+function localPath(key: string): string {
+  const safe = path.normalize(key).replace(/^(\.\.[/\\])+/, "");
+  return path.join(STORAGE_PATH, safe);
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ invoiceId: string }> }) {
   const session = await getSession();
   if (!session?.activeTenantId) return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
   const { invoiceId } = await params;
   const url = new URL(request.url);
   const file = url.searchParams.get("file");
-  if (file !== "zugferd" && file !== "report" && file !== "both") {
+  if (file !== "zugferd" && file !== "report" && file !== "both" && file !== "original") {
     return NextResponse.json({ error: "Unbekannte Datei." }, { status: 400 });
   }
 
   const invoice = await db.invoice.findFirst({
     where: { id: invoiceId, tenantId: session.activeTenantId, tenant: { memberships: { some: { userId: session.userId } } } },
-    select: { deletedAt: true, status: true, zugferdFileKey: true, reportFileKey: true, confirmedData: true, downloadedAt: true },
+    select: { deletedAt: true, status: true, originalFileKey: true, originalFileType: true, zugferdFileKey: true, reportFileKey: true, confirmedData: true, downloadedAt: true },
   });
   if (!invoice) return NextResponse.json({ error: "Rechnung nicht gefunden." }, { status: 404 });
   if (invoice.deletedAt) return NextResponse.json({ error: "Diese Rechnung wurde automatisch gelöscht." }, { status: 410 });
+
+  if (file === "original") {
+    const contentType = invoice.originalFileType === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const fileStream = createReadStream(localPath(invoice.originalFileKey));
+    return new Response(ReadableStreamFromNode(fileStream), {
+      headers: { "Content-Type": contentType, "Cache-Control": "private, no-store" },
+    });
+  }
+
   if (invoice.status !== "DONE") return NextResponse.json({ error: "Die Dateien stehen noch nicht zum Download bereit." }, { status: 409 });
   const number = invoiceNumber(invoice.confirmedData);
   const selected = file === "both"
@@ -44,13 +58,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ invo
 
   if (file !== "both") {
     const item = selected[0];
-    const signedUrl = await getSignedUrl(s3, new GetObjectCommand({
-      Bucket: S3_BUCKET,
-      Key: item.key!,
-      ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(item.name)}`,
-    }), { expiresIn: 15 * 60 });
-    const response = NextResponse.redirect(signedUrl, 302);
-    response.headers.set("Cache-Control", "private, no-store");
+    const filePath = localPath(item.key!);
+    const filename = encodeURIComponent(item.name);
+    const fileStream = createReadStream(filePath);
+    const response = new Response(ReadableStreamFromNode(fileStream), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename*=UTF-8''${filename}`,
+        "Cache-Control": "private, no-store",
+      },
+    });
     return response;
   }
 
@@ -60,9 +77,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ invo
   archive.pipe(output);
   try {
     for (const item of selected) {
-      const object = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: item.key! }));
-      if (!object.Body) throw new Error("S3 returned an empty file body");
-      archive.append(Readable.from(object.Body as AsyncIterable<Uint8Array>), { name: item.name });
+      archive.file(localPath(item.key!), { name: item.name });
     }
     void archive.finalize().catch((error: Error) => output.destroy(error));
   } catch (error) {

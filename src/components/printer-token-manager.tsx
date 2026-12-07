@@ -20,7 +20,7 @@ function relativeDate(value: string | null) {
   return new Intl.RelativeTimeFormat("de-DE", { numeric: "auto" }).format(amount, unit as Intl.RelativeTimeFormatUnit);
 }
 
-export function PrinterTokenManager({ tenantId }: { tenantId: string }) {
+export function PrinterTokenManager() {
   const [tokens, setTokens] = useState<DeviceToken[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -113,7 +113,7 @@ export function PrinterTokenManager({ tenantId }: { tenantId: string }) {
     </section>}
 
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-lg font-semibold">Registrierte Drucker</h2><p className="mt-1 text-sm text-muted-foreground">Jeder installierte Drucker sollte einen eigenen Token erhalten.</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium"><a className="text-primary underline" href="https://github.com/troemer909-hue/rechnify/releases/latest/download/EInvoify-Printer-Setup.exe">Windows-Installer herunterladen</a><a className="text-primary underline" href="/downloads/install-printer-mac.sh">macOS-Installationsskript herunterladen</a></div><p className="mt-1 text-xs text-muted-foreground">macOS: <code>curl -fsSL https://app.einvoify.de/downloads/install-printer-mac.sh | bash</code></p><p className="mt-3 text-xs text-muted-foreground">Für die Windows-Einrichtung werden Drucker-Token und Tenant-ID benötigt. Die Tenant-ID des aktuellen Mandanten lautet: <code className="select-all rounded bg-muted px-1 py-0.5">{tenantId}</code></p></div>
+      <div><h2 className="text-lg font-semibold">Registrierte Drucker</h2><p className="mt-1 text-sm text-muted-foreground">Jeder installierte Drucker sollte einen eigenen Token erhalten.</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium"><a className="text-primary underline" href="https://github.com/troemer909-hue/rechnify/releases/latest/download/EInvoify-Printer-Setup.exe">Windows-Installer herunterladen</a><a className="text-primary underline" href="/downloads/install-printer-mac.sh">macOS-Installationsskript herunterladen</a></div><p className="mt-1 text-xs text-muted-foreground">macOS: <code>curl -fsSL https://app.einvoify.de/downloads/install-printer-mac.sh | bash</code></p></div>
       <button type="button" onClick={() => setCreateOpen(true)} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Neuen Token erstellen</button>
     </div>
 
