@@ -37,6 +37,7 @@ model Tenant {
   invoices         Invoice[]
   subscription     Subscription?
   activeSessions   Session[]
+  deviceTokens     DeviceToken[]
 }
 
 enum TenantRole {
@@ -138,6 +139,19 @@ model Subscription {
   currentPeriodEnd   DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+model DeviceToken {
+  id         String    @id @default(cuid())
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+  label      String
+  tokenHash  String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([tenantId, revokedAt])
 }
 
 model Session {
