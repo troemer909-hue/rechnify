@@ -1,6 +1,6 @@
 import type PgBoss from "pg-boss";
 import { db } from "@/lib/db";
-import { deleteFile, getFileSize, decrementStorage } from "@/lib/storage";
+import { deleteFiles } from "@/lib/storage";
 
 export async function deleteExpiredInvoices(now = new Date()) {
   const invoices = await db.invoice.findMany({
@@ -19,26 +19,7 @@ export async function deleteExpiredInvoices(now = new Date()) {
     if (deadline > now.getTime()) continue;
 
     const keys = [...new Set([invoice.originalFileKey, invoice.zugferdFileKey, invoice.reportFileKey].filter((key): key is string => !!key))];
-
-    // Measure sizes before deletion for quota accounting
-    const sizes = await Promise.all(keys.map((key) => getFileSize(key)));
-    const totalBytes = sizes.reduce((sum, s) => sum + s, 0);
-
-    const outcomes = await Promise.allSettled(keys.map((key) => deleteFile(key)));
-    const failed = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
-    if (failed.length) {
-      console.error("Invoice files could not all be deleted; will retry", { invoiceId: invoice.id, errors: failed.map((result) => result.reason) });
-      continue;
-    }
-
-    if (totalBytes > 0) {
-      try {
-        await decrementStorage(invoice.tenantId, totalBytes);
-      } catch (error) {
-        console.error("Could not decrement storage quota after deletion", { invoiceId: invoice.id, error });
-      }
-    }
-
+    await deleteFiles(keys);
     const result = await db.invoice.updateMany({ where: { id: invoice.id, tenantId: invoice.tenantId, deletedAt: null }, data: { deletedAt: now } });
     deleted += result.count;
   }

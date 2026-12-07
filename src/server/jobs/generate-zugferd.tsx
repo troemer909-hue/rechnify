@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { checkSums } from "@/lib/invoice-validation";
 import { invoiceFormSchema } from "@/lib/invoice-form-schema";
 import type { InvoiceData } from "@/lib/types/invoice";
-import { downloadBuffer, uploadBuffer, incrementStorage } from "@/lib/storage";
+import { writeBuffer, downloadBuffer } from "@/lib/storage";
 import { combineCiiPdf, convertDocxToPdf, validateZugferd, type ValidationResult } from "@/lib/mustang";
 import { generateCIIXml } from "@/server/zugferd/generate-xml";
 import { PruefberichtTemplate, type ReportField } from "@/server/zugferd/pruefbericht-template";
@@ -60,6 +60,11 @@ function makeReportFields(extracted: InvoiceData, confirmed: InvoiceData): Repor
   });
 }
 
+async function uploadBuffer(key: string, body: Uint8Array, _contentType: string) {
+  await writeBuffer(key, body);
+}
+
+
 async function setFailed(job: GenerateJob, message: string, validationResult?: ValidationResult) {
   const invoice = await db.invoice.findFirst({
     where: { id: job.invoiceId, tenantId: job.tenantId },
@@ -78,6 +83,7 @@ async function setFailed(job: GenerateJob, message: string, validationResult?: V
 async function processGeneration(job: GenerateJob) {
   let validationResult: ValidationResult | undefined;
   try {
+    if (!process.env.UPLOAD_DIR && process.env.NODE_ENV === "production") console.warn("UPLOAD_DIR not set, using ./uploads");
     const invoice = await db.invoice.findFirst({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING", deletedAt: null },
       select: {
