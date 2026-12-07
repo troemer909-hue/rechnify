@@ -23,7 +23,7 @@ export default async function PrinterPage() {
         Richte den EInvoify-Drucker ein und reiche PDF-Rechnungen direkt aus Word, Chrome oder anderen Programmen ein.
       </p>
       <div className="mt-10">
-        <PrinterSetup tenantId={session.activeTenantId} isAdmin={membership.role === TenantRole.ADMIN} />
+        <PrinterSetup tenantId={session.activeTenantId} isAdmin={membership.role === TenantRole.ADMIN || membership.role === TenantRole.OWNER} />
       </div>
     </main>
   );
