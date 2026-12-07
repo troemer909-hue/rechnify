@@ -21,6 +21,8 @@ type uploadError struct {
 	retry   bool
 }
 
+var uploadHTTPClient = &http.Client{Timeout: 60 * time.Second}
+
 func (e *uploadError) Error() string { return e.message }
 
 func isTransient(err error) bool {
@@ -69,7 +71,7 @@ func (p *printer) upload(job Job) (string, error) {
 	}
 	request.Header.Set("Authorization", "Bearer "+p.config.DeviceToken)
 	request.Header.Set("Content-Type", form.FormDataContentType())
-	response, err := (&http.Client{Timeout: 60 * time.Second}).Do(request)
+	response, err := uploadHTTPClient.Do(request)
 	if err != nil {
 		return "", &uploadError{message: fmt.Sprintf("EInvoify konnte nicht erreicht werden: %v", err), retry: true}
 	}

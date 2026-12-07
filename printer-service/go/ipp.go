@@ -118,7 +118,11 @@ func parseIPP(data []byte) (ippRequest, error) {
 			if r.offset+4 > len(data) {
 				return request, errors.New("truncated extended value tag")
 			}
-			valueTag = byte(binary.BigEndian.Uint32(data[r.offset+3 : r.offset+4]))
+			extendedTag := binary.BigEndian.Uint32(data[r.offset : r.offset+4])
+			if extendedTag > 0xff {
+				return request, fmt.Errorf("unsupported extended IPP value tag %#x", extendedTag)
+			}
+			valueTag = byte(extendedTag)
 			r.offset += 4
 		}
 		nameLength, err := r.uint16()
