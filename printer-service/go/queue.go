@@ -15,6 +15,11 @@ import (
 
 const maxDocumentBytes = 25 * 1024 * 1024
 
+var (
+	errPrintJobTooLarge       = errors.New("Druckjob ist größer als 25 MB.")
+	errUnsupportedPrintFormat = errors.New("Nicht unterstütztes Druckformat")
+)
+
 type Job struct {
 	ID             uint32    `json:"id"`
 	Name           string    `json:"name"`
@@ -141,10 +146,10 @@ func (q *jobQueue) Enqueue(id uint32, document []byte, format string) (Job, erro
 		return Job{}, errors.New("Der Druckjob enthält kein Dokument.")
 	}
 	if len(document) > maxDocumentBytes {
-		return Job{}, errors.New("Druckjob ist größer als 25 MB.")
+		return Job{}, errPrintJobTooLarge
 	}
 	if format != "application/pdf" {
-		return Job{}, fmt.Errorf("Nicht unterstütztes Druckformat: %s", format)
+		return Job{}, fmt.Errorf("%w: %s", errUnsupportedPrintFormat, format)
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()

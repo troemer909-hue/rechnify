@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -24,15 +26,7 @@ import (
 const (
 	serviceName        = "EInvoifyPrinter"
 	serviceDisplayName = "EInvoify Drucker-Dienst"
-	printerName        = "EInvoify – Rechnung einreichen"
 )
-
-type Config struct {
-	APIURL      string `json:"apiUrl"`
-	DeviceToken string `json:"deviceToken"`
-	TenantID    string `json:"tenantId"`
-	Port        int    `json:"port"`
-}
 
 func defaultConfigPath() string {
 	if override := os.Getenv("EINVOIFY_CONFIG_PATH"); override != "" {
@@ -103,7 +97,8 @@ func installService(configPath string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := loadConfig(configPath); err != nil {
+	cfg, err := loadConfig(configPath)
+	if err != nil {
 		return fmt.Errorf("configure the printer first (%s): %w", configPath, err)
 	}
 	binary, err := os.Executable()
@@ -142,11 +137,11 @@ func installService(configPath string) error {
 		_ = service.Delete()
 		return fmt.Errorf("start Windows service: %w", err)
 	}
-	if err := waitForIPP(configPort(configPath), 15*time.Second); err != nil {
+	if err := waitForIPP(cfg.Port, 15*time.Second); err != nil {
 		_ = stopAndDeleteService(service)
 		return err
 	}
-	if err := registerPrinter(configPort(configPath)); err != nil {
+	if err := registerPrinter(cfg.Port); err != nil {
 		_ = stopAndDeleteService(service)
 		return err
 	}
@@ -212,14 +207,6 @@ func stopAndDeleteService(service *mgr.Service) error {
 		return fmt.Errorf("delete Windows service: %w", err)
 	}
 	return nil
-}
-
-func configPort(path string) int {
-	cfg, err := loadConfig(path)
-	if err != nil {
-		return 63100
-	}
-	return cfg.Port
 }
 
 func waitForIPP(port int, timeout time.Duration) error {

@@ -361,10 +361,10 @@ func ippDocumentFormat(request ippRequest) string {
 	return format
 }
 func ippErrorStatus(err error) uint16 {
-	if strings.Contains(err.Error(), "größer als 25 MB") {
+	if errors.Is(err, errPrintJobTooLarge) {
 		return ippStatusEntityTooLarge
 	}
-	if strings.Contains(err.Error(), "Nicht unterstütztes Druckformat") {
+	if errors.Is(err, errUnsupportedPrintFormat) {
 		return ippStatusFormatUnsupported
 	}
 	return ippStatusBadRequest
