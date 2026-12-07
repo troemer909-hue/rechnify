@@ -1,11 +1,9 @@
-import { createReadStream } from "node:fs";
-import path from "node:path";
 import { PassThrough } from "node:stream";
 import { ZipArchive } from "archiver";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/session";
-import { STORAGE_PATH } from "@/lib/storage";
+import { downloadStream } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -15,11 +13,6 @@ function invoiceNumber(value: unknown): string {
     if (typeof number === "string" && number.trim()) return number.trim().replace(/[\r\n\"\/\\]/g, "_");
   }
   return "rechnung";
-}
-
-function localPath(key: string): string {
-  const safe = path.normalize(key).replace(/^(\.\.[/\\])+/, "");
-  return path.join(STORAGE_PATH, safe);
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ invoiceId: string }> }) {
@@ -41,7 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ invo
 
   if (file === "original") {
     const contentType = invoice.originalFileType === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    const fileStream = createReadStream(localPath(invoice.originalFileKey));
+    const fileStream = downloadStream(invoice.originalFileKey);
     return new Response(ReadableStreamFromNode(fileStream), {
       headers: { "Content-Type": contentType, "Cache-Control": "private, no-store" },
     });
@@ -58,9 +51,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ invo
 
   if (file !== "both") {
     const item = selected[0];
-    const filePath = localPath(item.key!);
     const filename = encodeURIComponent(item.name);
-    const fileStream = createReadStream(filePath);
+    const fileStream = downloadStream(item.key!);
     const response = new Response(ReadableStreamFromNode(fileStream), {
       headers: {
         "Content-Type": "application/pdf",
@@ -77,7 +69,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ invo
   archive.pipe(output);
   try {
     for (const item of selected) {
-      archive.file(localPath(item.key!), { name: item.name });
+      archive.append(downloadStream(item.key!), { name: item.name });
     }
     void archive.finalize().catch((error: Error) => output.destroy(error));
   } catch (error) {
