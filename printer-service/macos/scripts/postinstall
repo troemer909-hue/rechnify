@@ -14,7 +14,7 @@ trap '/bin/rm -f "$TMP_CUPS_CONF"' EXIT
 
 BACKEND_DIR="/usr/lib/cups/backend"
 if ! /usr/bin/install -o root -g wheel -m 0700 "$LIB_DIR/einvoify" "$BACKEND_DIR/einvoify" 2>/dev/null; then
-  SERVER_BIN=$(/usr/bin/awk '/^[[:space:]]*ServerBin[[:space:]]+/ { print $2; exit }' "$CUPS_FILES_CONF" 2>/dev/null || true)
+  SERVER_BIN=$(/usr/bin/awk '/^[[:space:]]*ServerBin[[:space:]]+/ { $1=""; sub(/^ /, ""); print; exit }' "$CUPS_FILES_CONF" 2>/dev/null || true)
   if [[ -z "$SERVER_BIN" ]]; then
     if [[ -d /usr/libexec/cups/backend ]]; then SERVER_BIN=/usr/libexec/cups; else SERVER_BIN=/usr/lib/cups; fi
   fi
@@ -57,5 +57,5 @@ fi
 
 /usr/sbin/lpadmin -p EInvoify -E -v "einvoify://" -P "$PPD_FILE" \
   -D "EInvoify – Rechnung einreichen" -L "Dieser Mac"
-/usr/sbin/lpstat -p EInvoify
+/usr/sbin/lpstat -p EInvoify || true
 exit 0

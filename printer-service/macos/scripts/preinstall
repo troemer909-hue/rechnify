@@ -22,9 +22,19 @@ if [[ -z "$CONSOLE_USER" || "$CONSOLE_USER" == "root" || "$CONSOLE_USER" == "log
   echo "No signed-in macOS user was found for the token dialog." >&2
   exit 1
 fi
-CONSOLE_UID=$(/usr/bin/id -u "$CONSOLE_USER")
-USER_GROUP=$(/usr/bin/id -gn "$CONSOLE_USER")
-USER_HOME=$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')
+CONSOLE_UID=$(/usr/bin/id -u "$CONSOLE_USER") || {
+  echo "Could not determine UID of $CONSOLE_USER." >&2
+  exit 1
+}
+USER_GROUP=$(/usr/bin/id -gn "$CONSOLE_USER") || {
+  echo "Could not determine group of $CONSOLE_USER." >&2
+  exit 1
+}
+USER_HOME=$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory \
+  | /usr/bin/awk '{$1=""; sub(/^ /, ""); print}') || {
+  echo "Could not read home directory via dscl." >&2
+  exit 1
+}
 if [[ -z "$USER_HOME" || ! -d "$USER_HOME" ]]; then
   echo "Could not find the signed-in user's home directory." >&2
   exit 1
