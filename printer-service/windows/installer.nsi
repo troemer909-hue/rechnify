@@ -91,6 +91,7 @@ Function TokenPageLeave
   IntCmp $0 0 invalid_tenant tenant_nonempty tenant_nonempty
   tenant_nonempty:
   IntCmp $0 128 tenant_chars_start tenant_chars_start invalid_tenant
+  tenant_chars_start:
   StrCpy $CharIndex 0
   tenant_chars_loop:
     IntCmp $CharIndex $0 install_values check_tenant_char check_tenant_char
@@ -175,6 +176,8 @@ Section "Uninstall"
   ExecWait 'sc.exe stop "EInvoifyPrinter"'
   ExecWait 'sc.exe delete "EInvoifyPrinter"'
   Sleep 1500
+  Delete "$APPDATA\EInvoify\config.json"
+  RMDir "$APPDATA\EInvoify"
   DeleteRegKey HKLM "${PRODUCT_KEY}"
   DeleteRegKey HKLM "Software\EInvoify\Printer"
   RMDir /r "$INSTDIR"
