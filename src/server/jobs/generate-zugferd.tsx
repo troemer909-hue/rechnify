@@ -119,7 +119,7 @@ async function processGeneration(job: GenerateJob) {
     const generatedPdf = await combineCiiPdf(originalPdf, xml);
     const outputKey = `${job.tenantId}/${job.invoiceId}/zugferd.pdf`;
     await uploadBuffer(outputKey, generatedPdf, "application/pdf");
-    await incrementStorage(job.tenantId, generatedPdf.length);
+    await db.tenant.update({ where: { id: job.tenantId }, data: { storageUsedBytes: { increment: generatedPdf.length } } });
     await db.invoice.updateMany({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING" },
       data: { zugferdFileKey: outputKey },
@@ -154,7 +154,7 @@ async function processGeneration(job: GenerateJob) {
     );
     const reportKey = `${job.tenantId}/${job.invoiceId}/pruefbericht.pdf`;
     await uploadBuffer(reportKey, reportBuffer, "application/pdf");
-    await incrementStorage(job.tenantId, reportBuffer.length);
+    await db.tenant.update({ where: { id: job.tenantId }, data: { storageUsedBytes: { increment: reportBuffer.length } } });
     await db.invoice.updateMany({
       where: { id: job.invoiceId, tenantId: job.tenantId, status: "GENERATING" },
       data: { reportFileKey: reportKey, status: "DONE" },
