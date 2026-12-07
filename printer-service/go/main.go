@@ -133,19 +133,22 @@ func installService(configPath string) error {
 	}
 	defer service.Close()
 	if err := service.Start(); err != nil {
-		_, _ = service.Control(svc.Stop)
-		_ = service.Delete()
-		return fmt.Errorf("start Windows service: %w", err)
+		return cleanupAfterInstallFailure(service, fmt.Errorf("start Windows service: %w", err))
 	}
 	if err := waitForIPP(cfg.Port, 15*time.Second); err != nil {
-		_ = stopAndDeleteService(service)
-		return err
+		return cleanupAfterInstallFailure(service, err)
 	}
 	if err := registerPrinter(cfg.Port); err != nil {
-		_ = stopAndDeleteService(service)
-		return err
+		return cleanupAfterInstallFailure(service, err)
 	}
 	return nil
+}
+
+func cleanupAfterInstallFailure(service *mgr.Service, cause error) error {
+	if cleanupErr := stopAndDeleteService(service); cleanupErr != nil {
+		return errors.Join(cause, fmt.Errorf("Windows-Dienst konnte nicht vollständig bereinigt werden; bei Bedarf erneut mit --uninstall versuchen: %w", cleanupErr))
+	}
+	return cause
 }
 
 func uninstallService() error {
@@ -189,7 +192,10 @@ func grantServiceAccess(configPath, spoolDir string) error {
 
 func stopAndDeleteService(service *mgr.Service) error {
 	status, err := service.Query()
-	if err == nil && status.State != svc.Stopped {
+	if err != nil {
+		return markServiceForDeletion(service, fmt.Errorf("query Windows service status: %w", err))
+	}
+	if status.State != svc.Stopped {
 		_, _ = service.Control(svc.Stop)
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
@@ -200,13 +206,24 @@ func stopAndDeleteService(service *mgr.Service) error {
 			time.Sleep(200 * time.Millisecond)
 		}
 		if err != nil || status.State != svc.Stopped {
-			return errors.New("Windows service did not stop")
+			stopErr := errors.New("Windows service did not stop within 10 seconds")
+			if err != nil {
+				stopErr = errors.Join(stopErr, fmt.Errorf("query Windows service status: %w", err))
+			}
+			return markServiceForDeletion(service, stopErr)
 		}
 	}
 	if err := service.Delete(); err != nil {
 		return fmt.Errorf("delete Windows service: %w", err)
 	}
 	return nil
+}
+
+func markServiceForDeletion(service *mgr.Service, cause error) error {
+	if err := service.Delete(); err != nil {
+		return errors.Join(cause, fmt.Errorf("mark Windows service for deletion: %w", err))
+	}
+	return fmt.Errorf("%w; service deletion is pending until it stops; retry --uninstall or reboot if it remains", cause)
 }
 
 func waitForIPP(port int, timeout time.Duration) error {
