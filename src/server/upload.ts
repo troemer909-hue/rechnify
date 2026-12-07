@@ -89,17 +89,14 @@ export async function uploadInvoice(formData: FormData, deviceAuth?: { tenantId:
   // Quota check
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const [tenant, storageAggregate] = await Promise.all([
+  const [tenant] = await Promise.all([
     db.tenant.findUnique({
       where: { id: authenticatedTenantId },
       select: {
+        storageUsedBytes: true,
         subscription: { select: { status: true, currentPeriodEnd: true } },
         _count: { select: { invoices: { where: { deletedAt: null, createdAt: { gte: monthStart } } } } },
       },
-    }),
-    db.invoice.aggregate({
-      where: { tenantId: authenticatedTenantId, deletedAt: null },
-      _sum: { originalFileSizeBytes: true },
     }),
   ]);
   const activeSubscription =
@@ -120,7 +117,7 @@ export async function uploadInvoice(formData: FormData, deviceAuth?: { tenantId:
     ? env.SUBSCRIPTION_STORAGE_LIMIT_MB
     : env.FREE_STORAGE_LIMIT_MB;
   const storageLimitBytes = storageLimitMb * 1024 * 1024;
-  const storageUsedBytes = storageAggregate._sum.originalFileSizeBytes ?? 0;
+  const storageUsedBytes = Number(tenant?.storageUsedBytes ?? 0);
 
   const buffer = Buffer.from(await fileValue.arrayBuffer());
   const detected = await fileTypeFromBuffer(buffer);
@@ -158,11 +155,11 @@ export async function uploadInvoice(formData: FormData, deviceAuth?: { tenantId:
         status: "UPLOADED",
         originalFileKey: key,
         originalFileType: detected.ext,
-        originalFileSizeBytes: buffer.byteLength,
         isAmendment: uploadTypeResult.data === "amendment",
         originalInvoiceRef: originalInvoiceRefResult?.success ? originalInvoiceRefResult.data : undefined,
       },
     });
+    await db.tenant.update({ where: { id: authenticatedTenantId }, data: { storageUsedBytes: { increment: buffer.byteLength } } });
 
     const boss = await getQueue();
     const jobName = detected.ext === "pdf" ? "extract-pdf-text" : "extract-docx";
