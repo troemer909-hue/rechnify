@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -24,15 +26,7 @@ import (
 const (
 	serviceName        = "EInvoifyPrinter"
 	serviceDisplayName = "EInvoify Drucker-Dienst"
-	printerName        = "EInvoify – Rechnung einreichen"
 )
-
-type Config struct {
-	APIURL      string `json:"apiUrl"`
-	DeviceToken string `json:"deviceToken"`
-	TenantID    string `json:"tenantId"`
-	Port        int    `json:"port"`
-}
 
 func defaultConfigPath() string {
 	if override := os.Getenv("EINVOIFY_CONFIG_PATH"); override != "" {
@@ -103,7 +97,8 @@ func installService(configPath string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := loadConfig(configPath); err != nil {
+	cfg, err := loadConfig(configPath)
+	if err != nil {
 		return fmt.Errorf("configure the printer first (%s): %w", configPath, err)
 	}
 	binary, err := os.Executable()
@@ -138,19 +133,22 @@ func installService(configPath string) error {
 	}
 	defer service.Close()
 	if err := service.Start(); err != nil {
-		_, _ = service.Control(svc.Stop)
-		_ = service.Delete()
-		return fmt.Errorf("start Windows service: %w", err)
+		return cleanupAfterInstallFailure(service, fmt.Errorf("start Windows service: %w", err))
 	}
-	if err := waitForIPP(configPort(configPath), 15*time.Second); err != nil {
-		_ = stopAndDeleteService(service)
-		return err
+	if err := waitForIPP(cfg.Port, 15*time.Second); err != nil {
+		return cleanupAfterInstallFailure(service, err)
 	}
-	if err := registerPrinter(configPort(configPath)); err != nil {
-		_ = stopAndDeleteService(service)
-		return err
+	if err := registerPrinter(cfg.Port); err != nil {
+		return cleanupAfterInstallFailure(service, err)
 	}
 	return nil
+}
+
+func cleanupAfterInstallFailure(service *mgr.Service, cause error) error {
+	if cleanupErr := stopAndDeleteService(service); cleanupErr != nil {
+		return errors.Join(cause, fmt.Errorf("Windows-Dienst konnte nicht vollständig bereinigt werden; bei Bedarf erneut mit --uninstall versuchen: %w", cleanupErr))
+	}
+	return cause
 }
 
 func uninstallService() error {
@@ -194,7 +192,10 @@ func grantServiceAccess(configPath, spoolDir string) error {
 
 func stopAndDeleteService(service *mgr.Service) error {
 	status, err := service.Query()
-	if err == nil && status.State != svc.Stopped {
+	if err != nil {
+		return markServiceForDeletion(service, fmt.Errorf("query Windows service status: %w", err))
+	}
+	if status.State != svc.Stopped {
 		_, _ = service.Control(svc.Stop)
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
@@ -205,7 +206,11 @@ func stopAndDeleteService(service *mgr.Service) error {
 			time.Sleep(200 * time.Millisecond)
 		}
 		if err != nil || status.State != svc.Stopped {
-			return errors.New("Windows service did not stop")
+			stopErr := errors.New("Windows service did not stop within 10 seconds")
+			if err != nil {
+				stopErr = errors.Join(stopErr, fmt.Errorf("query Windows service status: %w", err))
+			}
+			return markServiceForDeletion(service, stopErr)
 		}
 	}
 	if err := service.Delete(); err != nil {
@@ -214,12 +219,11 @@ func stopAndDeleteService(service *mgr.Service) error {
 	return nil
 }
 
-func configPort(path string) int {
-	cfg, err := loadConfig(path)
-	if err != nil {
-		return 63100
+func markServiceForDeletion(service *mgr.Service, cause error) error {
+	if err := service.Delete(); err != nil {
+		return errors.Join(cause, fmt.Errorf("mark Windows service for deletion: %w", err))
 	}
-	return cfg.Port
+	return fmt.Errorf("%w; service deletion is pending until it stops; retry --uninstall or reboot if it remains", cause)
 }
 
 func waitForIPP(port int, timeout time.Duration) error {
@@ -237,12 +241,12 @@ func waitForIPP(port int, timeout time.Duration) error {
 }
 
 func registerPrinter(port int) error {
-	command := fmt.Sprintf("$n='EInvoify – Rechnung einreichen'; $u='http://localhost:%d/printers/einvoify'; $p=Get-Printer -Name $n -ErrorAction SilentlyContinue; if ($p) { Remove-Printer -Name $n }; Add-Printer -Name $n -IppURL $u", port)
+	command := fmt.Sprintf("$ErrorActionPreference='Stop'; $n='EInvoify – Rechnung einreichen'; $u='http://localhost:%d/printers/einvoify'; $p=Get-Printer -Name $n -ErrorAction SilentlyContinue; if ($p) { Remove-Printer -Name $n }; Add-Printer -Name $n -IppURL $u", port)
 	return runHiddenPowerShell(command)
 }
 
 func removePrinter() error {
-	command := "$n='EInvoify – Rechnung einreichen'; if (Get-Printer -Name $n -ErrorAction SilentlyContinue) { Remove-Printer -Name $n }"
+	command := "$ErrorActionPreference='Stop'; $n='EInvoify – Rechnung einreichen'; if (Get-Printer -Name $n -ErrorAction SilentlyContinue) { Remove-Printer -Name $n }"
 	return runHiddenPowerShell(command)
 }
 

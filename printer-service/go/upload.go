@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -21,6 +20,8 @@ type uploadError struct {
 	message string
 	retry   bool
 }
+
+var uploadHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 func (e *uploadError) Error() string { return e.message }
 
@@ -70,7 +71,7 @@ func (p *printer) upload(job Job) (string, error) {
 	}
 	request.Header.Set("Authorization", "Bearer "+p.config.DeviceToken)
 	request.Header.Set("Content-Type", form.FormDataContentType())
-	response, err := (&http.Client{Timeout: 60 * time.Second}).Do(request)
+	response, err := uploadHTTPClient.Do(request)
 	if err != nil {
 		return "", &uploadError{message: fmt.Sprintf("EInvoify konnte nicht erreicht werden: %v", err), retry: true}
 	}
@@ -104,9 +105,14 @@ func safePDFName(name string) string {
 	if name == "" {
 		name = "Druckjob"
 	}
-	name = filepath.Base(name)
 	invalid := strings.NewReplacer("<", "_", ">", "_", ":", "_", "\"", "_", "/", "_", "\\", "_", "|", "_", "?", "_", "*", "_")
 	name = invalid.Replace(name)
+	name = strings.Map(func(char rune) rune {
+		if char < 0x20 || char == 0x7f {
+			return '_'
+		}
+		return char
+	}, name)
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
