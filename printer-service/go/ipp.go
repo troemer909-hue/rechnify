@@ -160,11 +160,15 @@ func parseIPP(data []byte) (ippRequest, error) {
 }
 
 func skipIPPCollection(data []byte, offset int) (int, error) {
-	for depth := 0; depth < 32; depth++ {
+	return skipIPPCollectionAtDepth(data, offset, 0)
+}
+
+func skipIPPCollectionAtDepth(data []byte, offset, depth int) (int, error) {
+	if depth >= 32 {
+		return 0, errors.New("IPP collection nesting is too deep")
+	}
+	for offset < len(data) {
 		r := &ippReader{data: data, offset: offset}
-		if r.offset >= len(data) {
-			return 0, errors.New("unterminated IPP collection")
-		}
 		if data[r.offset] == 0x37 {
 			r.offset++
 			nameLen, err := r.uint16()
@@ -222,13 +226,13 @@ func skipIPPCollection(data []byte, offset int) (int, error) {
 		}
 		offset = r.offset
 		if valueTag == 0x34 {
-			offset, err = skipIPPCollection(data, offset)
+			offset, err = skipIPPCollectionAtDepth(data, offset, depth+1)
 			if err != nil {
 				return 0, err
 			}
 		}
 	}
-	return 0, errors.New("IPP collection nesting is too deep")
+	return 0, errors.New("unterminated IPP collection")
 }
 
 func (r ippRequest) values(groupTag byte, name string) []ippValue {

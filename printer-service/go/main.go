@@ -224,12 +224,12 @@ func waitForIPP(port int, timeout time.Duration) error {
 }
 
 func registerPrinter(port int) error {
-	command := fmt.Sprintf("$n='EInvoify – Rechnung einreichen'; $u='http://localhost:%d/printers/einvoify'; $p=Get-Printer -Name $n -ErrorAction SilentlyContinue; if ($p) { Remove-Printer -Name $n }; Add-Printer -Name $n -IppURL $u", port)
+	command := fmt.Sprintf("$ErrorActionPreference='Stop'; $n='EInvoify – Rechnung einreichen'; $u='http://localhost:%d/printers/einvoify'; $p=Get-Printer -Name $n -ErrorAction SilentlyContinue; if ($p) { Remove-Printer -Name $n }; Add-Printer -Name $n -IppURL $u", port)
 	return runHiddenPowerShell(command)
 }
 
 func removePrinter() error {
-	command := "$n='EInvoify – Rechnung einreichen'; if (Get-Printer -Name $n -ErrorAction SilentlyContinue) { Remove-Printer -Name $n }"
+	command := "$ErrorActionPreference='Stop'; $n='EInvoify – Rechnung einreichen'; if (Get-Printer -Name $n -ErrorAction SilentlyContinue) { Remove-Printer -Name $n }"
 	return runHiddenPowerShell(command)
 }
 

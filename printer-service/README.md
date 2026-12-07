@@ -23,7 +23,7 @@ Die Konfiguration sieht so aus:
 
 Das Binary liegt im Installationsordner als `einvoify-printer.exe`. Es unterstützt außerdem `--install --config <Pfad>` und `--uninstall`; ohne Optionen läuft es im Vordergrund. Für eine stille Installation (`/S`) muss die gültige Konfiguration vorab angelegt sein.
 
-Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Status-Metadaten bleiben für IPP-Jobabfragen erhalten. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
+Die lokale Warteschlange und Konfiguration liegen in `%APPDATA%\EInvoify`. Druckdateien werden nach erfolgreichem Upload oder nach dem letzten Fehlversuch entfernt; Job-Metadaten bleiben 24 Stunden für IPP-Jobabfragen erhalten. Danach werden abgeschlossene, fehlgeschlagene, abgebrochene und unvollständige Jobs aus Spool und Arbeitsspeicher entfernt. Die Deinstallation entfernt Dienst und Drucker, lässt aber Konfiguration und Warteschlange bestehen.
 
 ### Windows-Build
 

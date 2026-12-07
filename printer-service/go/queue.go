@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 )
 
 const maxDocumentBytes = 25 * 1024 * 1024
+const jobRetention = 24 * time.Hour
 
 var (
 	errPrintJobTooLarge       = errors.New("Druckjob ist größer als 25 MB.")
@@ -28,6 +28,7 @@ type Job struct {
 	Message        string    `json:"message"`
 	Tries          int       `json:"tries"`
 	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 	DocumentFormat string    `json:"documentFormat,omitempty"`
 	InvoiceID      string    `json:"invoiceId,omitempty"`
 	FilePath       string    `json:"filePath,omitempty"`
@@ -67,6 +68,7 @@ func newQueue(appRoot string) (*jobQueue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read print spool: %w", err)
 	}
+	now := time.Now().UTC()
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
@@ -81,24 +83,48 @@ func newQueue(appRoot string) (*jobQueue, error) {
 			log.Printf("skip invalid spool metadata %s", entry.Name())
 			continue
 		}
-		job.FilePath = filepath.Join(jobsDir, fmt.Sprintf("%d.pdf", job.ID))
+		if job.CreatedAt.IsZero() {
+			if info, err := entry.Info(); err == nil {
+				job.CreatedAt = info.ModTime().UTC()
+			} else {
+				job.CreatedAt = now
+			}
+		}
+		if job.UpdatedAt.IsZero() {
+			job.UpdatedAt = job.CreatedAt
+		}
 		if job.Status == "processing" {
 			job.Status = "queued"
 			job.Message = "Upload wird nach Dienstneustart fortgesetzt"
+			job.UpdatedAt = now
 		}
 		if job.Status == "queued" {
+			job.FilePath = filepath.Join(jobsDir, fmt.Sprintf("%d.pdf", job.ID))
 			if _, err := os.Stat(job.FilePath); err != nil {
 				job.Status = "failed"
 				job.IPPState = 8
 				job.Message = "Druckdatei aus der lokalen Warteschlange fehlt"
 				job.FilePath = ""
+				job.UpdatedAt = now
+			}
+		} else {
+			job.FilePath = ""
+			if job.Status == "completed" || job.Status == "failed" || job.Status == "canceled" {
+				filePath := filepath.Join(jobsDir, fmt.Sprintf("%d.pdf", job.ID))
+				if err := os.Remove(filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					log.Printf("remove terminal job document %d: %v", job.ID, err)
+					job.FilePath = filePath
+				}
 			}
 		}
 		q.jobs[job.ID] = &job
 		if job.ID >= q.nextID {
 			q.nextID = job.ID + 1
 		}
-		if err := q.saveJob(job); err != nil {
+	}
+	q.pruneExpired(now)
+	for _, job := range q.jobs {
+		if err := q.saveJob(*job); err != nil {
 			return nil, err
 		}
 	}
@@ -132,7 +158,8 @@ func (q *jobQueue) Create(name string) (Job, error) {
 	if len(name) > 200 {
 		name = name[:200]
 	}
-	job := Job{ID: id, Name: name, Status: "waiting-document", IPPState: 3, Message: "Wartet auf Dokument", CreatedAt: time.Now().UTC()}
+	now := time.Now().UTC()
+	job := Job{ID: id, Name: name, Status: "waiting-document", IPPState: 3, Message: "Wartet auf Dokument", CreatedAt: now, UpdatedAt: now}
 	q.jobs[id] = &job
 	if err := q.saveJob(job); err != nil {
 		delete(q.jobs, id)
@@ -191,6 +218,7 @@ func (q *jobQueue) Enqueue(id uint32, document []byte, format string) (Job, erro
 	job.Status = "queued"
 	job.IPPState = 3
 	job.Message = "Wartet auf Upload"
+	job.UpdatedAt = time.Now().UTC()
 	if err := q.saveJob(*job); err != nil {
 		return Job{}, err
 	}
@@ -218,12 +246,16 @@ func (q *jobQueue) Cancel(id uint32) (Job, bool, error) {
 	}
 	if job.Status == "waiting-document" || job.Status == "queued" {
 		if job.FilePath != "" {
-			_ = os.Remove(job.FilePath)
-			job.FilePath = ""
+			if err := os.Remove(job.FilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Printf("remove canceled job document %d: %v", id, err)
+			} else {
+				job.FilePath = ""
+			}
 		}
 		job.Status = "canceled"
 		job.IPPState = 7
 		job.Message = "Vom Drucker abgebrochen"
+		job.UpdatedAt = time.Now().UTC()
 		if err := q.saveJob(*job); err != nil {
 			return Job{}, true, err
 		}
@@ -245,11 +277,16 @@ func (q *jobQueue) Count() int {
 
 func (q *jobQueue) worker(upload uploadFunc) {
 	delays := []time.Duration{time.Second, 5 * time.Second}
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
 	for {
 		select {
 		case <-q.stop:
 			return
 		case <-q.wake:
+		case now := <-cleanup.C:
+			q.pruneExpired(now.UTC())
+			continue
 		}
 		for {
 			job, ok := q.nextQueued()
@@ -303,6 +340,7 @@ func (q *jobQueue) nextQueued() (Job, bool) {
 	job.Status = "processing"
 	job.IPPState = 5
 	job.Message = fmt.Sprintf("Upload-Versuch %d von 3", job.Tries)
+	job.UpdatedAt = time.Now().UTC()
 	if err := q.saveJob(*job); err != nil {
 		log.Printf("persist job %d: %v", job.ID, err)
 	}
@@ -320,11 +358,15 @@ func (q *jobQueue) finish(id uint32, status, message string, ippState int, invoi
 	job.Message = message
 	job.IPPState = ippState
 	job.InvoiceID = invoiceID
+	job.UpdatedAt = time.Now().UTC()
 	if status == "completed" || status == "failed" {
 		if job.FilePath != "" {
-			_ = os.Remove(job.FilePath)
+			if err := os.Remove(job.FilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Printf("remove terminal job document %d: %v", id, err)
+			} else {
+				job.FilePath = ""
+			}
 		}
-		job.FilePath = ""
 	}
 	if err := q.saveJob(*job); err != nil {
 		log.Printf("persist job %d: %v", id, err)
@@ -334,6 +376,30 @@ func (q *jobQueue) finish(id uint32, status, message string, ippState int, invoi
 func (q *jobQueue) saveJob(job Job) error {
 	return atomicJSON(filepath.Join(q.jobsDir, fmt.Sprintf("%d.json", job.ID)), job)
 }
+
+func (q *jobQueue) pruneExpired(now time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for id, job := range q.jobs {
+		terminal := job.Status == "completed" || job.Status == "failed" || job.Status == "canceled" || job.Status == "waiting-document"
+		if !terminal || now.Sub(job.UpdatedAt) < jobRetention {
+			continue
+		}
+		if job.FilePath != "" {
+			if err := os.Remove(job.FilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Printf("remove expired job document %d: %v", id, err)
+				continue
+			}
+		}
+		metadataPath := filepath.Join(q.jobsDir, fmt.Sprintf("%d.json", id))
+		if err := os.Remove(metadataPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("remove expired job metadata %d: %v", id, err)
+			continue
+		}
+		delete(q.jobs, id)
+	}
+}
+
 func (q *jobQueue) saveState() error { return atomicJSON(q.stateFile, queueState{NextJobID: q.nextID}) }
 
 func atomicJSON(path string, value any) error {
@@ -351,7 +417,7 @@ func atomicJSON(path string, value any) error {
 		temporary.Close()
 		return err
 	}
-	if _, err := io.WriteString(temporary, string(contents)); err != nil {
+	if _, err := temporary.Write(contents); err != nil {
 		temporary.Close()
 		return err
 	}

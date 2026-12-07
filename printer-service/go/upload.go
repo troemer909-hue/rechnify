@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -104,9 +103,14 @@ func safePDFName(name string) string {
 	if name == "" {
 		name = "Druckjob"
 	}
-	name = filepath.Base(name)
 	invalid := strings.NewReplacer("<", "_", ">", "_", ":", "_", "\"", "_", "/", "_", "\\", "_", "|", "_", "?", "_", "*", "_")
 	name = invalid.Replace(name)
+	name = strings.Map(func(char rune) rune {
+		if char < 0x20 || char == 0x7f {
+			return '_'
+		}
+		return char
+	}, name)
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
