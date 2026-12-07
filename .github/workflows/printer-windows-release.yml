@@ -20,7 +20,9 @@ jobs:
         run: choco install nsis --yes --no-progress
       - name: Build installer
         shell: pwsh
-        run: ./printer-service/windows/build.ps1 -Version ($env:GITHUB_REF_NAME -replace '^printer-v', '')
+        run: |
+          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          ./printer-service/windows/build.ps1 -Version ($env:GITHUB_REF_NAME -replace '^printer-v', '') -Makensis $makensis
       - name: Sign setup when certificate is configured
         shell: pwsh
         env:
