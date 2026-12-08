@@ -5,6 +5,8 @@ RequestExecutionLevel admin
 !include "MUI2.nsh"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
+!include "StrFunc.nsh"
+${StrStr}
 
 !define PRODUCT_NAME "EInvoify Drucker"
 !ifndef PRODUCT_VERSION
@@ -23,68 +25,123 @@ ShowInstDetails show
 ShowUnInstDetails show
 SetCompressor /SOLID lzma
 
-Var deviceToken
-Var tenantId
-Var hwndToken
-Var hwndTenant
+Var Dialog
+Var TokenInput
+Var TenantInput
+Var DeviceToken
+Var TenantID
+Var TokenLink
+Var CharIndex
+Var CurrentChar
+Var Match
 
 !define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TEXT "Der EInvoify-Drucker nimmt PDF-Druckaufträge entgegen und reicht sie sicher bei EInvoify ein. Für die Einrichtung werden dein Drucker-Token und die Tenant-ID benötigt."
+!define MUI_FINISHPAGE_TEXT "Der EInvoify-Druckdienst wurde installiert und der Drucker eingerichtet."
 !insertmacro MUI_PAGE_WELCOME
-Page custom TokenPage TokenPageLeave
+Page custom TokenPageCreate TokenPageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "German"
 
-Function TokenPage
+Function OpenTokenPage
+  ExecShell "open" "${API_URL}/app/settings/printer"
+FunctionEnd
+
+Function TokenPageCreate
+  ; Use >> instead of the Unicode arrow to avoid encoding issues with older makensis versions
+  !insertmacro MUI_HEADER_TEXT "Drucker-Token eingeben" "Token und Tenant-ID findest du unter Einstellungen >> Drucker-Tokens."
   nsDialogs::Create 1018
-  Pop $0
-  ${If} $0 == error
+  Pop $Dialog
+  ${If} $Dialog == error
     Abort
   ${EndIf}
-
-  ${NSD_CreateLabel} 0 0 100% 24u "Token und Tenant-ID findest du unter Einstellungen >> Drucker-Tokens."
+  ${NSD_CreateLabel} 0 0 100% 12u "Drucker-Token"
   Pop $0
-
-  ${NSD_CreateLabel} 0 32u 30% 12u "Drucker-Token:"
+  ${NSD_CreateText} 0 14u 100% 12u ""
+  Pop $TokenInput
+  ${NSD_CreateLabel} 0 34u 100% 12u "Tenant-ID"
   Pop $0
-  ${NSD_CreateText} 31% 30u 69% 12u "$deviceToken"
-  Pop $hwndToken
-
-  ${NSD_CreateLabel} 0 50u 30% 12u "Tenant-ID:"
-  Pop $0
-  ${NSD_CreateText} 31% 48u 69% 12u "$tenantId"
-  Pop $hwndTenant
-
+  ${NSD_CreateText} 0 48u 100% 12u ""
+  Pop $TenantInput
+  ${NSD_CreateLink} 0 72u 100% 12u "Token und Tenant-ID in den Drucker-Einstellungen öffnen"
+  Pop $TokenLink
+  nsDialogs::OnClick $TokenLink OpenTokenPage
   nsDialogs::Show
 FunctionEnd
 
 Function TokenPageLeave
-  ${NSD_GetText} $hwndToken $deviceToken
-  ${NSD_GetText} $hwndTenant $tenantId
+  ${NSD_GetText} $TokenInput $DeviceToken
+  ${NSD_GetText} $TenantInput $TenantID
 
-  ${If} $deviceToken == ""
-    MessageBox MB_ICONEXCLAMATION "Bitte gib einen Drucker-Token ein."
+  StrLen $0 $DeviceToken
+  IntCmp $0 69 token_length_ok invalid_token invalid_token
+  token_length_ok:
+  StrCpy $1 $DeviceToken 5
+  StrCmp $1 "einv_" 0 invalid_token
+  StrCpy $CharIndex 5
+  token_hex_loop:
+    IntCmp $CharIndex 69 token_valid check_token_char check_token_char
+  check_token_char:
+    StrCpy $CurrentChar $DeviceToken 1 $CharIndex
+    ${StrStr} $Match "0123456789abcdefABCDEF" "$CurrentChar"
+    StrCmp $Match "" invalid_token
+    IntOp $CharIndex $CharIndex + 1
+    Goto token_hex_loop
+  token_valid:
+
+  StrLen $0 $TenantID
+  IntCmp $0 0 invalid_tenant tenant_nonempty tenant_nonempty
+  tenant_nonempty:
+  IntCmp $0 128 tenant_chars_start tenant_chars_start invalid_tenant
+  tenant_chars_start:
+  StrCpy $CharIndex 0
+  tenant_chars_loop:
+    IntCmp $CharIndex $0 install_values check_tenant_char check_tenant_char
+  check_tenant_char:
+    StrCpy $CurrentChar $TenantID 1 $CharIndex
+    ${StrStr} $Match "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-" "$CurrentChar"
+    StrCmp $Match "" invalid_tenant
+    IntOp $CharIndex $CharIndex + 1
+    Goto tenant_chars_loop
+  install_values:
+  Return
+
+  invalid_token:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Bitte gib einen gültigen Drucker-Token ein: einv_ gefolgt von 64 Hex-Zeichen."
     Abort
-  ${EndIf}
-  ${If} $tenantId == ""
-    MessageBox MB_ICONEXCLAMATION "Bitte gib eine Tenant-ID ein."
+  invalid_tenant:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Bitte gib eine gültige Tenant-ID ein. Erlaubt sind Buchstaben, Ziffern, Bindestrich und Unterstrich."
     Abort
-  ${EndIf}
 FunctionEnd
 
 Section "EInvoify Druckdienst" MainSection
   SectionIn RO
   SetOutPath "$INSTDIR"
-  File "dist\einvoify-printer.exe"
 
-  ; Write config.json via a temp PowerShell script (UTF-8, no BOM)
+  ; Stop and remove any legacy service installations
+  IfFileExists "$INSTDIR\einvoify-printer.exe" 0 legacy_services
+    ExecWait '"$INSTDIR\einvoify-printer.exe" --uninstall'
+    Sleep 1500
+  legacy_services:
+  ExecWait 'sc.exe stop "EInvoify Local IPP Printer"'
+  ExecWait 'sc.exe delete "EInvoify Local IPP Printer"'
+  ExecWait 'sc.exe stop "EInvoify Printer Service"'
+  ExecWait 'sc.exe delete "EInvoify Printer Service"'
+  Sleep 1000
+
+  File /oname=einvoify-printer.exe "dist\einvoify-printer.exe"
+
+  ; Write config.json via a temp PowerShell script.
+  ; IMPORTANT: FileWrite in Unicode mode produces UTF-16 LE which Go's json.Unmarshal
+  ; cannot parse. PowerShell writes UTF-8 without BOM using UTF8Encoding($false).
   CreateDirectory "$APPDATA\EInvoify"
   FileOpen $9 "$TEMP\einvoify-write-config.ps1" w
   FileWrite $9 "New-Item -Force -ItemType Directory '$APPDATA\EInvoify' | Out-Null$\n"
-  FileWrite $9 "$$t = '$deviceToken'$\n"
-  FileWrite $9 "$$n = '$tenantId'$\n"
+  FileWrite $9 "$$t = '$DeviceToken'$\n"
+  FileWrite $9 "$$n = '$TenantID'$\n"
   FileWrite $9 "$$j = '{$\"apiUrl$\":$\"${API_URL}$\",$\"deviceToken$\":$\"' + $$t + '$\",$\"tenantId$\":$\"' + $$n + '$\",$\"port$\":63100}'$\n"
   FileWrite $9 "[System.IO.File]::WriteAllText('$APPDATA\EInvoify\config.json', $$j, (New-Object System.Text.UTF8Encoding $$false))$\n"
   FileClose $9
@@ -95,12 +152,10 @@ Section "EInvoify Druckdienst" MainSection
     Abort
   ${EndIf}
 
-  ; Remove any existing installation (exit code ignored - OK if not installed)
-  ExecWait '"$INSTDIR\einvoify-printer.exe" --uninstall'
-
   ; Install the Windows service and IPP printer
-  ExecWait '"$INSTDIR\einvoify-printer.exe" --install' $0
+  ExecWait '"$INSTDIR\einvoify-printer.exe" --install --config "$APPDATA\EInvoify\config.json"' $0
   ${If} $0 != 0
+    ExecWait '"$INSTDIR\einvoify-printer.exe" --uninstall'
     MessageBox MB_ICONSTOP "Der Dienst oder Drucker konnte nicht installiert werden (Code: $0). Pruefe Token, Tenant-ID und Administratorrechte."
     Abort
   ${EndIf}
@@ -118,7 +173,11 @@ SectionEnd
 
 Section "Uninstall"
   ExecWait '"$INSTDIR\einvoify-printer.exe" --uninstall'
-  Sleep 2500
+  ExecWait 'sc.exe stop "EInvoifyPrinter"'
+  ExecWait 'sc.exe delete "EInvoifyPrinter"'
+  Sleep 1500
+  Delete "$APPDATA\EInvoify\config.json"
+  RMDir "$APPDATA\EInvoify"
   DeleteRegKey HKLM "${PRODUCT_KEY}"
   DeleteRegKey HKLM "Software\EInvoify\Printer"
   RMDir /r "$INSTDIR"

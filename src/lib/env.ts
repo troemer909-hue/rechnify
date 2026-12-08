@@ -7,21 +7,18 @@ const envSchema = z.object({
   // Auth
   AUTH_SECRET: z.string().min(32),
 
-  // S3-compatible storage
-  S3_BUCKET: z.string().min(1),
-  S3_ENDPOINT: z.string().url(),
-  S3_REGION: z.string().default("auto"),
-  S3_ACCESS_KEY_ID: z.string().min(1),
-  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  // Local filesystem storage
+  STORAGE_PATH: z.string().default("/var/invoices"),
+  STORAGE_QUOTA_BYTES: z.coerce.number().int().positive().default(500 * 1024 * 1024),
 
   // Anthropic / Claude
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-"),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-4-5"),
 
-  // Stripe
-  STRIPE_SECRET_KEY: z.string().startsWith("sk_"),
-  STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_"),
-  STRIPE_MONTHLY_PRICE_ID: z.string().startsWith("price_"),
+  // Bizzify billing (validated when a billing action is requested)
+  BIZZIFY_BASE_URL: z.string().url().optional(),
+  BIZZIFY_APP_KEY: z.string().optional(),
+  BIZZIFY_INBOUND_SECRET: z.string().optional(),
 
   // Resend
   RESEND_API_KEY: z.string().startsWith("re_"),
