@@ -47,7 +47,8 @@ Function OpenTokenPage
 FunctionEnd
 
 Function TokenPageCreate
-  !insertmacro MUI_HEADER_TEXT "Drucker-Token eingeben" "Token und Tenant-ID findest du unter Einstellungen → Drucker-Tokens."
+  ; Use >> instead of Unicode arrow U+2192 to avoid garbled text with older makensis versions
+  !insertmacro MUI_HEADER_TEXT "Drucker-Token eingeben" "Token und Tenant-ID findest du unter Einstellungen >> Drucker-Tokens."
   nsDialogs::Create 1018
   Pop $Dialog
   ${If} $Dialog == error
@@ -129,21 +130,25 @@ Section "EInvoify Druckdienst" MainSection
   File /oname=einvoify-printer.exe "dist\einvoify-printer.exe"
   IfSilent silent_install interactive_install
   interactive_install:
+    ; Write config.json via a temp PowerShell script.
+    ; IMPORTANT: NSIS FileWrite in Unicode mode produces UTF-16 LE with BOM.
+    ; Go's json.Unmarshal only accepts UTF-8, so we use PowerShell's
+    ; UTF8Encoding($false) to write UTF-8 without BOM.
     CreateDirectory "$APPDATA\EInvoify"
-    ClearErrors
-    FileOpen $0 "$APPDATA\EInvoify\config.json" w
-    IfErrors config_open_failed
-    FileWrite $0 '{$\r$\n  "apiUrl": "https://app.einvoify.de",$\r$\n  "deviceToken": "$DeviceToken",$\r$\n  "tenantId": "$TenantID",$\r$\n  "port": 63100$\r$\n}$\r$\n'
-    IfErrors config_write_failed
+    FileOpen $0 "$TEMP\einvoify-write-config.ps1" w
+    FileWrite $0 "New-Item -Force -ItemType Directory '$APPDATA\EInvoify' | Out-Null$\n"
+    FileWrite $0 "$$t = '$DeviceToken'$\n"
+    FileWrite $0 "$$n = '$TenantID'$\n"
+    FileWrite $0 "$$j = '{$\"apiUrl$\":$\"https://app.einvoify.de$\",$\"deviceToken$\":$\"' + $$t + '$\",$\"tenantId$\":$\"' + $$n + '$\",$\"port$\":63100}'$\n"
+    FileWrite $0 "[System.IO.File]::WriteAllText('$APPDATA\EInvoify\config.json', $$j, (New-Object System.Text.UTF8Encoding $$false))$\n"
     FileClose $0
+    ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\einvoify-write-config.ps1"' $1
+    Delete "$TEMP\einvoify-write-config.ps1"
+    ${If} $1 != 0
+      MessageBox MB_ICONSTOP "Die Konfiguration konnte nicht gespeichert werden (Code: $1)."
+      Abort
+    ${EndIf}
     Goto config_ready
-  config_write_failed:
-    FileClose $0
-    MessageBox MB_ICONSTOP "Die Konfiguration konnte nicht unter $APPDATA\EInvoify gespeichert werden."
-    Abort
-  config_open_failed:
-    MessageBox MB_ICONSTOP "Die Konfiguration konnte nicht unter $APPDATA\EInvoify angelegt werden."
-    Abort
   silent_install:
     IfFileExists "$APPDATA\EInvoify\config.json" config_ready silent_config_missing
   silent_config_missing:
